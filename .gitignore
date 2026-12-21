@@ -1,0 +1,13 @@
+# OS / Editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log
+
+# Node / Tooling (falls später ergänzt)
+node_modules/
+npm-debug.log*
+
+# Temporäre Dateien
+*.tmp
+*.bak

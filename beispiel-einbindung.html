@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#08070c">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23120d18'/%3E%3Cpath d='M12 3.2 19.6 7.5v9L12 20.8 4.4 16.5v-9L12 3.2Z' fill='none' stroke='%23e8b972' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>Arcana Dice Mechanic – Beispiel-Einbindung</title>
+  <style>
+    :root {
+      --bg: #08070c;
+      --line: rgba(255, 240, 214, 0.10);
+      --line-strong: rgba(255, 222, 170, 0.26);
+      --text: #f4eddf;
+      --muted: #a099ad;
+      --muted-2: #746d83;
+      --gold: #e8b972;
+      --gold-hi: #ffdfa4;
+      --green: #b9e8b4;
+      --red: #ff7c73;
+      --display: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      --ui: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { color-scheme: dark; scrollbar-gutter: stable; }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      font-family: var(--ui);
+      color: var(--text);
+      background:
+        radial-gradient(1000px 680px at 82% 12%, rgba(190, 108, 48, 0.16), transparent 64%),
+        radial-gradient(900px 720px at 4% 0%, rgba(74, 58, 140, 0.22), transparent 66%),
+        linear-gradient(180deg, #09080d 0%, #0c0911 52%, #07060a 100%);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    .page {
+      width: min(100%, 1280px);
+      margin: 0 auto;
+      padding: clamp(18px, 3vw, 40px);
+    }
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 18px;
+      margin-bottom: clamp(18px, 2.6vw, 28px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+    .brand b { color: var(--gold); font-size: 12px; text-shadow: 0 0 16px rgba(232, 185, 114, 0.5); }
+    .brand span { color: var(--text); letter-spacing: 0.3em; }
+    .top-meta { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(9, 7, 13, 0.42);
+      color: var(--muted);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .chip i { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #9ee6b4; box-shadow: 0 0 9px rgba(158, 230, 180, 0.8); vertical-align: 1px; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(340px, 1fr) minmax(0, 1.02fr);
+      gap: clamp(20px, 3vw, 44px);
+      align-items: start;
+    }
+    .sheet { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 8px;
+      color: var(--gold);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 24px; height: 1px; background: linear-gradient(90deg, transparent, var(--gold)); }
+    h1 {
+      margin: 0;
+      font-family: var(--display);
+      font-size: clamp(34px, 3.5vw, 50px);
+      font-weight: 500;
+      line-height: 1.02;
+      letter-spacing: -0.025em;
+    }
+    h1 em {
+      font-style: italic;
+      background: linear-gradient(102deg, #fff0cb 8%, #f5c37d 55%, #dc9a59 96%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .lede {
+      margin: 11px 0 0;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.6;
+      max-width: 48ch;
+    }
+    .lede b { color: var(--text); font-weight: 600; }
+
+    .card {
+      min-width: 0;
+      padding: 16px 17px 15px;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.018) 48%, rgba(232, 185, 114, 0.04));
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 11px;
+    }
+    .card-title {
+      color: var(--muted-2);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    .card-tag {
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.18);
+      color: var(--muted);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .preset-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 13px;
+    }
+    .preset-btn {
+      appearance: none;
+      padding: 8px 11px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--muted);
+      font: 700 10px/1 var(--ui);
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .preset-btn:hover { color: var(--text); border-color: var(--line-strong); }
+    .preset-btn.is-active {
+      color: #26160a;
+      border-color: rgba(255, 231, 190, 0.72);
+      background: linear-gradient(180deg, #ffe1a7 0%, #ecb76a 58%, #d08e47 100%);
+      box-shadow: 0 6px 16px rgba(205, 138, 62, 0.22);
+    }
+    .preset-btn:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+
+    .snippet {
+      margin: 0;
+      max-width: 100%;
+      padding: 12px 13px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.24);
+      color: var(--muted);
+      font: 11px/1.6 Consolas, "Cascadia Mono", monospace;
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .snippet b { color: var(--gold); font-weight: 600; }
+    .snippet .str { color: #cdb8ff; }
+
+    .points {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .points li {
+      position: relative;
+      display: block;
+      padding-left: 17px;
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+    .points li::before {
+      content: "◆";
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--gold);
+      font-size: 8px;
+      line-height: 2.5;
+    }
+    .points b { color: var(--text); font-weight: 600; }
+    .points code {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.055);
+      color: var(--text);
+      font: 10.5px/1.35 Consolas, "Cascadia Mono", monospace;
+      overflow-wrap: anywhere;
+    }
+
+    /* Mock table / encounter card hosting the compact widget */
+    .table-card {
+      position: relative;
+      padding: 18px;
+      border-radius: 28px;
+      border: 1px solid rgba(255, 235, 205, 0.11);
+      background:
+        radial-gradient(90% 80% at 50% 0%, rgba(124, 68, 46, 0.22), transparent 62%),
+        linear-gradient(165deg, #1b131d 0%, #120e17 48%, #0b0810 100%);
+      box-shadow: 0 40px 110px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      min-width: 0;
+    }
+    .encounter-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 2px 14px;
+    }
+    .encounter-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .encounter-kicker { color: var(--muted-2); font-size: 9px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; }
+    .encounter-title strong { font-family: var(--display); font-size: 18px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .encounter-round {
+      flex: none;
+      padding: 6px 10px;
+      border-radius: 99px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.22);
+      color: var(--muted);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .widget-shell {
+      display: flex;
+      justify-content: center;
+      padding: 10px;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.24);
+    }
+    #diceMount { width: 100%; display: flex; justify-content: center; }
+    #diceMount .arcana-embed { box-shadow: 0 18px 46px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 235, 205, 0.08); }
+
+    .host-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      margin: 13px 2px 0;
+    }
+    .host-hint { color: var(--muted-2); font-size: 10.5px; line-height: 1.45; }
+    .host-hint code { color: var(--muted); font: 10.5px Consolas, monospace; }
+    .host-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .reroll-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted-2);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .reroll-control select {
+      appearance: none;
+      -webkit-appearance: none;
+      padding: 7px 24px 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background-color: rgba(255, 255, 255, 0.03);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a099ad' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 8px 5px;
+      color: var(--text);
+      font: 700 10px/1 var(--ui);
+      letter-spacing: 0.02em;
+      cursor: pointer;
+    }
+    .reroll-control select:hover { border-color: var(--line-strong); }
+    .reroll-control select:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+    .ghost-btn {
+      appearance: none;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font: 700 9.5px/1 var(--ui);
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .ghost-btn:hover { color: var(--text); border-color: var(--line-strong); background: rgba(255, 255, 255, 0.055); }
+    .ghost-btn:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+
+    .api-card {
+      margin-top: 14px;
+      padding: 13px 13px 12px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.2);
+    }
+    .api-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+    .api-title { color: var(--muted-2); font-size: 9px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+    .api-state { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-2); }
+    .api-state.is-success { color: var(--green); }
+    .api-state.is-fail { color: var(--red); }
+    .api-state.is-crit { color: var(--gold-hi); }
+    .api-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .api-cell {
+      padding: 8px 9px 7px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.025);
+      min-width: 0;
+    }
+    .api-cell span { display: block; margin-bottom: 4px; color: var(--muted-2); font-size: 8.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+    .api-cell b { display: block; font-family: var(--display); font-size: 21px; font-weight: 600; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .api-log {
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 82px;
+      overflow: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(232, 185, 114, 0.25) transparent;
+    }
+    .api-log li { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 10.5px; line-height: 1.45; }
+    .api-log time { flex: none; color: var(--muted-2); font-size: 8.5px; font-variant-numeric: tabular-nums; }
+    .api-log b { color: var(--text); font-weight: 700; }
+    .api-log .is-result b { color: var(--gold-hi); }
+    .api-log .is-error b { color: var(--red); }
+    .api-empty { color: var(--muted-2) !important; font-style: italic; }
+
+    .footnote { margin: 14px 2px 0; color: var(--muted-2); font-size: 11px; line-height: 1.5; }
+    .footnote code { color: var(--muted); font-family: Consolas, monospace; }
+
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .table-card { order: -1; }
+    }
+    @media (max-width: 420px) {
+      .api-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .table-card { padding: 13px; border-radius: 24px; }
+      .widget-shell { padding: 8px; border-radius: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <div class="brand"><b>◆</b><span>Arcana</span> · Dice Mechanic</div>
+      <div class="top-meta">
+        <span class="chip"><i></i>iframe + postMessage</span>
+        <span class="chip">kompakt 360 × 260</span>
+        <span class="chip">Würfel · Bonus · Ziel</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="sheet">
+        <div>
+          <p class="eyebrow">D&amp;D · Einbindung</p>
+          <h1>Würfel-Mechanik<br><em>für dein System.</em></h1>
+          <p class="lede">Diese Seite ist ein fremdes Dokument. Sie bindet nur einen <b>kompakten Würfel-Widget</b> per iframe ein, gibt Würfel, Bonus und Ziel mit – und bekommt das fertige Ergebnis als Event zurück.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Konfiguration</span>
+            <span class="card-tag" id="configTag">Angriff</span>
+          </div>
+          <div class="preset-grid" id="presets" role="group" aria-label="Beispiel-Konfiguration wählen">
+            <button class="preset-btn is-active" type="button" data-preset="attack">Angriff · W20 +5</button>
+            <button class="preset-btn" type="button" data-preset="save">Rettung · W20 +2</button>
+            <button class="preset-btn" type="button" data-preset="damage">Schaden · 2W6 +3</button>
+            <button class="preset-btn" type="button" data-preset="marvel">Marvel-Pool · 3W6 +2</button>
+            <button class="preset-btn" type="button" data-preset="d100">W100-Probe · +10</button>
+          </div>
+          <pre class="snippet" id="snippet"></pre>
+        </div>
+
+        <ul class="points">
+          <li><b>Würfel mitgeben:</b> <code>dice: 'd20'</code>, <code>'2d6'</code>, <code>'3d6'</code>, <code>'1d20+1d4'</code> oder als Array/Objekt.</li>
+          <li><b>Bonus &amp; Ziel:</b> <code>bonus: 5</code> wird auf den Wurf addiert, <code>target: 15</code> entscheidet über <b>Erfolg</b> oder <b>Fehlschlag</b> (auch als Summe wie <code>'3+2'</code>).</li>
+          <li><b>Kompakter Viewport:</b> <code>width</code> und <code>height</code> frei wählbar – Standard sind 360 × 260 px.</li>
+          <li><b>Eingebauter Knopf:</b> Der goldene <b>Würfeln</b>-Button steckt direkt im Widget; <code>tray.roll()</code> funktioniert weiterhin von außen.</li>
+          <li><b>„Nochmal“ optional:</b> Standardmäßig bleibt der Knopf nach dem Wurf auf <b>Würfeln</b>. Mit <code>reroll: 'Nochmal'</code> (oder <code>true</code>) wird er zu <b>Nochmal</b>, mit <code>reroll: false</code> verschwindet er nach dem Ergebnis – bis zur nächsten Konfiguration.</li>
+          <li><b>Bild-Export:</b> Nach dem Wurf erscheint im Widget der Download-Knopf (nur Würfel, transparent, WebP). Über die API liefert <code>tray.exportImage({ size, format, quality, download })</code> zusätzlich DataURL und Metadaten – abschaltbar mit <code>exportButton: false</code>.</li>
+          <li><b>Bande &amp; Pool:</b> Harte Bandentreffer prallen stärker ab; Whirl-Spin lädt die Bande auf. Im Custom-Modus greift die leere Fläche den ganzen Pool auf einmal – alle Würfel werden so nah wie möglich zusammengeführt, drehen sich in der Hand, laden beim Kreisen auf und fliegen gemeinsam los. Einzelne Würfel bleiben direkt greifbar.</li>
+        </ul>
+      </section>
+
+      <section class="table-card" aria-label="Eingebettetes Würfel-Widget">
+        <div class="encounter-head">
+          <div class="encounter-title">
+            <span class="encounter-kicker">Beispielrunde · Zug 3</span>
+            <strong id="encounterTitle">Angriff auf den Wachdrachen</strong>
+          </div>
+          <span class="encounter-round" id="encounterBadge">W20 +5 · Ziel 15</span>
+        </div>
+
+        <div class="widget-shell">
+          <div id="diceMount"></div>
+        </div>
+
+        <div class="host-row">
+          <span class="host-hint">Das Widget bringt seinen eigenen Button mit. <b>„Nochmal“</b> ist optional – Standard ist, dass der Knopf einfach <b>Würfeln</b> bleibt.</span>
+          <div class="host-controls">
+            <label class="reroll-control" for="rerollMode">
+              <span>Knopf nach Wurf</span>
+              <select id="rerollMode" title="Verhalten des eingebauten Knopfs nach einem Wurf">
+                <option value="label" selected>Würfeln</option>
+                <option value="Nochmal">Nochmal</option>
+                <option value="0">Kein Knopf</option>
+              </select>
+            </label>
+            <button class="ghost-btn" id="externalRoll" type="button">tray.roll() von außen</button>
+            <button class="ghost-btn" id="hostExportBtn" type="button" title="Letztes Ergebnis über die API als kompakte WebP-Datei exportieren (nur Würfel)">Bild per API</button>
+          </div>
+        </div>
+
+        <div class="api-card">
+          <div class="api-head">
+            <span class="api-title">Ergebnis-Event für dein Spiel</span>
+            <span class="api-state" id="apiState">Noch kein Wurf</span>
+          </div>
+          <div class="api-grid">
+            <div class="api-cell"><span>Würfel roh</span><b id="apiRaw">–</b></div>
+            <div class="api-cell"><span>Bonus</span><b id="apiBonus">–</b></div>
+            <div class="api-cell"><span>Gesamt</span><b id="apiTotal">–</b></div>
+            <div class="api-cell"><span>Ziel</span><b id="apiTarget">–</b></div>
+          </div>
+          <ol class="api-log" id="apiLog"><li class="api-empty">Noch keine Events.</li></ol>
+        </div>
+
+        <p class="footnote">Alles läuft offline – auch per <code>file://</code>. Weitere Optionen, URL-Parameter und <code>postMessage</code>-Nachrichten stehen in <code>EINBAU.md</code>.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="./dice-embed.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const mountEl = document.getElementById('diceMount');
+      const presetsEl = document.getElementById('presets');
+      const snippetEl = document.getElementById('snippet');
+      const configTag = document.getElementById('configTag');
+      const encounterTitle = document.getElementById('encounterTitle');
+      const encounterBadge = document.getElementById('encounterBadge');
+      const apiState = document.getElementById('apiState');
+      const apiRaw = document.getElementById('apiRaw');
+      const apiBonus = document.getElementById('apiBonus');
+      const apiTotal = document.getElementById('apiTotal');
+      const apiTarget = document.getElementById('apiTarget');
+      const apiLog = document.getElementById('apiLog');
+      const externalRoll = document.getElementById('externalRoll');
+      const hostExportBtn = document.getElementById('hostExportBtn');
+      const rerollMode = document.getElementById('rerollMode');
+
+      const PRESETS = {
+        attack: {
+          title: 'Angriff', encounter: 'Angriff auf den Wachdrachen',
+          dice: 'd20', die: 'd20', mode: 'single', bonus: 5, target: 15, label: 'Angriff'
+        },
+        save: {
+          title: 'Rettung', encounter: 'Feueratem – Geschicklichkeitsrettung',
+          dice: 'd20', die: 'd20', mode: 'single', bonus: 2, target: 13, label: 'Rettung'
+        },
+        damage: {
+          title: 'Schaden', encounter: 'Treffer! Schaden auswürfeln',
+          dice: '2d6', pool: '2d6', mode: 'custom', bonus: 3, target: null, label: 'Schaden'
+        },
+        marvel: {
+          title: 'Marvel-Pool', encounter: 'Superhelden-Probe mit 3W6',
+          dice: '3d6', pool: '3d6', mode: 'custom', bonus: 2, target: 12, label: 'Marvel-Pool'
+        },
+        d100: {
+          title: 'W100-Probe', encounter: 'Prozent-Probe am alten Artefakt',
+          dice: 'd100', die: 'd100', mode: 'single', bonus: 10, target: 55, label: 'Probe'
+        }
+      };
+      let activeKey = 'attack';
+
+      function stamp() {
+        return new Date().toLocaleTimeString('de-DE', { hour12: false });
+      }
+      function escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+      function log(text, cls, bold) {
+        const empty = apiLog.querySelector('.api-empty');
+        if (empty) empty.remove();
+        const li = document.createElement('li');
+        if (cls) li.className = 'is-' + cls;
+        const time = document.createElement('time');
+        time.textContent = stamp();
+        const body = document.createElement('span');
+        if (bold) {
+          const b = document.createElement('b');
+          b.textContent = bold + ' ';
+          body.appendChild(b);
+        }
+        body.appendChild(document.createTextNode(text));
+        li.append(time, body);
+        apiLog.prepend(li);
+        while (apiLog.children.length > 8) apiLog.lastElementChild.remove();
+      }
+      function resetApiState() {
+        apiState.textContent = 'Bereit';
+        apiState.className = 'api-state';
+        apiRaw.textContent = '–';
+        apiBonus.textContent = '–';
+        apiTotal.textContent = '–';
+        apiTarget.textContent = '–';
+      }
+      function renderConfig(key) {
+        const cfg = PRESETS[key];
+        activeKey = key;
+        Array.from(presetsEl.querySelectorAll('.preset-btn')).forEach((b) => b.classList.toggle('is-active', b.dataset.preset === key));
+        configTag.textContent = cfg.title;
+        encounterTitle.textContent = cfg.encounter;
+        const targetPart = cfg.target != null ? ' · Ziel ' + cfg.target : '';
+        const bonusPart = cfg.bonus > 0 ? ' +' + cfg.bonus : cfg.bonus < 0 ? ' −' + Math.abs(cfg.bonus) : '';
+        const countMatch = cfg.dice.match(/^(\d+)d(\d+)$/);
+        const diceShort = countMatch && parseInt(countMatch[1], 10) > 1 ? countMatch[1] + '× W' + countMatch[2] : cfg.dice.toUpperCase().replace('D', 'W');
+        encounterBadge.textContent = diceShort + bonusPart + targetPart;
+        const lines = [
+          'const tray = ArcanaDiceEmbed.mount(\'#dice\', {',
+          '  dice: \'' + cfg.dice + '\', bonus: ' + cfg.bonus + (cfg.target != null ? ', target: ' + cfg.target : '') + ',',
+          '  width: \'360px\', height: \'260px\', label: \'' + cfg.label + '\',',
+          '  onResult: (r) => {',
+          '    if (r.total >= r.target) heroHits();',
+          '  }',
+          '});'
+        ];
+        if (cfg.target == null) lines[4] = '    console.log(r.total); // r.raw + r.bonus';
+        snippetEl.innerHTML = escapeHtml(lines.join('\n'))
+          .replace(/\bArcanaDiceEmbed\b/g, '<b>ArcanaDiceEmbed</b>')
+          .replace(/\b(const|dice|bonus|target|width|height|label|onResult|raw)\b/g, '<b>$1</b>');
+      }
+
+      const tray = ArcanaDiceEmbed.mount(mountEl, {
+        dice: 'd20',
+        mode: 'single',
+        bonus: 5,
+        target: 15,
+        label: 'Angriff',
+        width: 'min(100%, 360px)',
+        height: '260px',
+        sound: false,
+        borderRadius: '16px',
+        title: 'Arcana Dice Mechanic – D&D Widget',
+        onReady: function (ev) {
+          log('Widget bereit · Modus „' + ev.mode + '“ · ' + (ev.formula || ''), 'ready', 'ready');
+        },
+        onStart: function (ev) {
+          apiState.textContent = 'Würfelt …';
+          apiState.className = 'api-state';
+          log('Wurf gestartet · ' + (ev.mode === 'custom' ? 'Pool ' + (ev.poolExpr || '') : String(ev.die).toUpperCase()), 'start', 'start');
+        },
+        onResult: function (ev) {
+          const sign = ev.bonus > 0 ? '+' + ev.bonus : ev.bonus < 0 ? '−' + Math.abs(ev.bonus) : '0';
+          apiRaw.textContent = String(ev.raw);
+          apiBonus.textContent = sign;
+          apiTotal.textContent = String(ev.total);
+          apiTarget.textContent = ev.target != null ? String(ev.target) : '–';
+          if (ev.target != null) {
+            apiState.textContent = ev.success ? (ev.natural20 ? 'Nat 20 · Erfolg' : 'Erfolg') : (ev.natural1 ? 'Nat 1 · Fehlschlag' : 'Fehlschlag');
+            apiState.className = 'api-state ' + (ev.success ? (ev.natural20 ? 'is-crit' : 'is-success') : 'is-fail');
+          } else if (ev.natural20) {
+            apiState.textContent = 'Nat 20';
+            apiState.className = 'api-state is-crit';
+          } else if (ev.natural1) {
+            apiState.textContent = 'Nat 1';
+            apiState.className = 'api-state is-fail';
+          } else {
+            apiState.textContent = 'Ergebnis';
+            apiState.className = 'api-state';
+          }
+          const diceText = (ev.dice || []).map((d) => d.label + ' ' + d.value).join(' · ');
+          const targetText = ev.target != null ? ' gegen Ziel ' + ev.target : '';
+          const outcome = ev.target != null ? (ev.success ? ' → Erfolg' : ' → Fehlschlag') : '';
+          log(diceText + (ev.bonus ? ' ' + (ev.bonus > 0 ? '+' : '−') + Math.abs(ev.bonus) : '') + ' = ' + ev.total + targetText + outcome, 'result', 'result');
+        },
+        onError: function (ev) {
+          log(ev.message || 'Unbekannter Fehler', 'error', 'Fehler');
+        }
+      });
+
+      function applyConfig(key) {
+        const cfg = PRESETS[key];
+        if (!cfg) return;
+        renderConfig(key);
+        resetApiState();
+        if (cfg.mode === 'single') {
+          tray.setMode('single');
+          tray.setDie(cfg.die);
+        } else {
+          tray.setMode('custom');
+          tray.setPool(cfg.pool);
+        }
+        tray.setCheck({ bonus: cfg.bonus, target: cfg.target, label: cfg.label });
+        log('Konfiguration: ' + cfg.label + ' · ' + cfg.dice + ' · Bonus ' + (cfg.bonus >= 0 ? '+' : '') + cfg.bonus + (cfg.target != null ? ' · Ziel ' + cfg.target : ''), 'pool', 'config');
+      }
+
+      presetsEl.addEventListener('click', function (ev) {
+        const btn = ev.target.closest('.preset-btn');
+        if (!btn) return;
+        applyConfig(btn.dataset.preset);
+      });
+      externalRoll.addEventListener('click', function () {
+        tray.roll();
+      });
+      hostExportBtn.addEventListener('click', function () {
+        tray.exportImage({ format: 'webp', size: 512, quality: 0.86, download: true })
+          .then(function (img) {
+            log('Bild exportiert: ' + img.width + '×' + img.height + ' · ' + Math.max(1, Math.round(img.bytes / 1024)) + ' KB · ' + img.filename, 'result', 'image');
+            apiState.textContent = 'Bild exportiert';
+            apiState.className = 'api-state is-success';
+          })
+          .catch(function (err) {
+            log(err && err.message ? err.message : 'Bild-Export fehlgeschlagen.', 'error', 'Fehler');
+          });
+      });
+      rerollMode.addEventListener('change', function () {
+        const v = rerollMode.value;
+        tray.setReroll(v === '0' ? false : v);
+        log('Knopf nach Wurf: ' + (v === '0' ? 'kein Knopf' : v === 'label' ? 'bleibt Würfeln' : v), 'pool', 'option');
+      });
+
+      renderConfig(activeKey);
+    })();
+  </script>
+</body>
+</html>
