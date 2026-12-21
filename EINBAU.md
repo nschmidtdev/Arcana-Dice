@@ -1,6 +1,6 @@
 # Arcana Dice Mechanic – Einbindung in andere Seiten
 
-Der Würfeltisch ist eine eigenständige, offline laufende Seite (`index.html` + `styles.css` + `app.js` + `three.min.js`). Für andere Seiten gibt es einen **kompakten Würfel-Widget-Modus** (`?embed=1`): kleines iframe, eigener Würfeln-Knopf, konfigurierbare Würfel, Bonus und Ziel (DC/SG) – und die volle 3D-Wurfmechanik inklusive Custom-Pool mit Hitbox-Kollisionen.
+Der Würfeltisch ist eine eigenständige, offline laufende Seite (`index.html` + `styles.css` + modulare Klassen unter `src/` + `three.min.js`). Für andere Seiten gibt es einen **kompakten Würfel-Widget-Modus** (`?embed=1`): kleines iframe, eigener Würfeln-Knopf, konfigurierbare Würfel, Bonus und Ziel (DC/SG) – und die volle 3D-Wurfmechanik inklusive Custom-Pool mit Hitbox-Kollisionen.
 
 Zwei Wege:
 
@@ -277,7 +277,8 @@ Weitere Methoden: `setMode`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `
 
 | Datei | Zweck |
 | --- | --- |
-| `index.html`, `styles.css`, `app.js`, `three.min.js` | der Würfeltisch selbst (Vollmodus + kompakter Embed-Widget-Modus, offline) |
+| `index.html`, `styles.css`, `three.min.js` | der Würfeltisch selbst (Vollmodus + kompakter Embed-Widget-Modus, offline) |
+| `src/` | OOP-Klassen (klassische Scripts, kein Build): `core/` Regeln/State/Events, `dice/` Geometrie & Atlas, `physics/` Starrkörper, `scene/` Tray/Pool/Drag/Export, `ui/` Views & Audio, `app/` Session/Bridge/Bootstrap |
 | `dice-embed.js` | optionaler Einbindungs-Helfer für andere Seiten |
 | `beispiel-einbindung.html` | fremde Beispielseite mit kompaktem D&D-Widget, Presets, Umschalter für „Würfeln“ / „Nochmal“ / „Kein Knopf“, Bild-Export per Widget-Knopf und API, Konfigurations-Snippet und Event-Log |
 | `EINBAU.md` | diese Doku |

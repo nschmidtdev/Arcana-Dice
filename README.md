@@ -227,17 +227,41 @@ Ohne `download: true` liefert der Aufruf DataURL/Blob für eigene Zwecke (z. B. 
 arcana-dice/
 ├─ index.html                Hauptseite + Embed-Modus (?embed=1)
 ├─ styles.css                Layout, Widget-, Animations- und Embed-Styles
-├─ app.js                    Physik, 3D-Tray, Custom-Pool, Widget-Logik, API, Export
 ├─ three.min.js              Three.js r160 (lokal, offline)
 ├─ dice-embed.js             Einbindungshelfer: mount(), API, postMessage
 ├─ beispiel-einbindung.html  Kompakte D&D-Beispielseite mit Presets & Export
 ├─ EINBAU.md                 Vollständige Einbindungs- und API-Doku
 ├─ README.md
+├─ src/                      OOP-Klassen als klassische Scripts (kein Build, file://-fähig)
+│  ├─ core/
+│  │  ├─ Rules.js            Würfel-Konstanten, Notation, Checks, Verdicts
+│  │  ├─ AppState.js         Zustand, Statistik, LocalStorage
+│  │  └─ EventBus.js         Host-Callbacks, DOM-Events, postMessage-Payloads
+│  ├─ dice/
+│  │  └─ DiceCatalog.js      W4–W100: Geometrie, Nummerierung, Atlas
+│  ├─ physics/
+│  │  └─ DieBody.js          Starrkörper, Kontakte, Bande, Rest-Pose
+│  ├─ scene/
+│  │  ├─ TrayScene.js        Renderer, Kamera, Licht, Tray, Loop
+│  │  ├─ PoolSystem.js       Custom-Pool, Hitboxen, Cluster, Deadline
+│  │  ├─ DragController.js   Greifen/Ziehen/Kreisen/Werfen (Einzel, Pool, Gruppe)
+│  │  ├─ MatTexture.js       Prozedurale Filz-/Ring-Textur
+│  │  └─ ResultExporter.js   Transparenter Bild-Export (WebP/PNG)
+│  ├─ ui/
+│  │  ├─ MainView.js         Ergebnis, Stats, Verlauf, Pool-Picker, HUD
+│  │  ├─ WidgetView.js       Embed-Leisten, Button-/Reroll-Zustände
+│  │  └─ AudioEngine.js      Synthetische Sounds
+│  └─ app/
+│     ├─ GameSession.js      Roll-Flow, Zustandsautomat, Persistenz
+│     ├─ EmbedBridge.js      URL-Parameter, postMessage, ArcanaDice-API
+│     └─ App.js              Composition Root / Bootstrap
 └─ docs/
    ├─ demo.gif               Animierte Vorschau: Einzelwurf mit Whirl
    ├─ pool.gif               Animierte Vorschau: Custom-Pool gemeinsam werfen
    ├─ screenshot-main.png
    └─ screenshot-embed.png
 ```
+
+Alle Klassen hängen sich an den Namespace `window.Arcana` und werden in `index.html` als klassische Scripts geladen – kein Bundler, kein Node, weiterhin voll offline per `file://` und im Embed nutzbar.
 
 **Weiterführend:** Alle Optionen, Event-Payloads, `postMessage`-Nachrichten und Exportdetails stehen ausführlich in [`EINBAU.md`](EINBAU.md).
