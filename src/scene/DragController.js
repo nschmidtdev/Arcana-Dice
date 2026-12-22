@@ -404,6 +404,22 @@
       return { vx: (b.x - a.x) / dtS, vz: (b.z - a.z) / dtS };
     }
 
+    updateHeldSpinAxis(vx, vz, turn, dt) {
+      const speed = Math.hypot(vx, vz);
+      if (speed < 0.55) return;
+      // Pointer direction controls pitch/roll; signed turns control yaw.
+      const target = new THREE.Vector3(vz / speed, clamp(turn * 1.5, -1, 1), -vx / speed).normalize();
+      const d = this.drag;
+      const blend = 1 - Math.exp(-dt * 16);
+      const axis = this._dragSpinAxis.set(d.holdAxisX, d.holdAxisY, d.holdAxisZ).normalize();
+      const delta = new THREE.Quaternion().setFromUnitVectors(axis, target);
+      const eased = new THREE.Quaternion().slerp(delta, blend);
+      axis.applyQuaternion(eased).normalize();
+      d.holdAxisX = axis.x;
+      d.holdAxisY = axis.y;
+      d.holdAxisZ = axis.z;
+    }
+
     releasePoolGroupThrow() {
       const stage = this.stage;
       const drag = this.drag;
@@ -457,7 +473,7 @@
         const sVy = upKick * (0.92 + randFloat() * 0.16);
         const v = new THREE.Vector3(sdx * sSpeed, sVy, sdz * sSpeed);
         const spinBase = 2.3 + sSpeed * 0.86;
-        const holdCarry = Math.min(14, (off.speed || 4.6) * 0.55);
+        const holdCarry = Math.min(22, (off.speed || 4.6) * 0.7);
         const w = new THREE.Vector3(
           off.ax * holdCarry + (v.z / d.R) * 0.35 + (randFloat() * 2 - 1) * spinBase,
           off.ay * holdCarry + (randFloat() * 2 - 1) * spinBase * 1.2,
@@ -549,7 +565,7 @@
       const v = new THREE.Vector3(jx * speed, upKick, jz * speed);
 
       // The held self-spin carries over into the throw as angular momentum.
-      const holdCarry = Math.min(14, drag.holdSpeed * 0.55);
+      const holdCarry = Math.min(22, drag.holdSpeed * 0.7);
       const spinBase = 2.3 + speed * 0.86;
       const w = new THREE.Vector3(
         drag.holdAxisX * holdCarry + (v.z / actor.R) * 0.35 + (randFloat() * 2 - 1) * spinBase,
@@ -710,6 +726,8 @@
         if (sp > 0.55) {
           const ux = vel.vx / sp;
           const uz = vel.vz / sp;
+          const turn = drag.spinDirValid ? drag.spinDirX * uz - drag.spinDirZ * ux : 0;
+          this.updateHeldSpinAxis(vel.vx, vel.vz, turn, dt);
           if (drag.spinDirValid) {
             const cross = drag.spinDirX * uz - drag.spinDirZ * ux;
             const dot = drag.spinDirX * ux + drag.spinDirZ * uz;
@@ -748,9 +766,12 @@
           d.mesh.position.x += (tx - d.mesh.position.x) * follow;
           d.mesh.position.z += (tz - d.mesh.position.z) * follow;
           d.mesh.position.y += ((d.inradius + LIFT + hover) - d.mesh.position.y) * Math.min(1, 1 - Math.exp(-dt * 16));
-          const holdSpeed = Math.min(24, (off.base + Math.min(4, drag.speedSmoothed) * 0.55) * (1 + heat * 1.9));
+          const holdSpeed = Math.min(40, (off.base + Math.min(4, drag.speedSmoothed) * 0.55) * (1 + heat * 3.7));
           off.speed = holdSpeed;
           avgHold += holdSpeed;
+          off.ax = drag.holdAxisX;
+          off.ay = drag.holdAxisY;
+          off.az = drag.holdAxisZ;
           this._dragSpinAxis.set(off.ax, off.ay, off.az);
           this._dragSpinQuat.setFromAxisAngle(this._dragSpinAxis, holdSpeed * dt);
           d.mesh.quaternion.premultiply(this._dragSpinQuat).normalize();
@@ -826,6 +847,8 @@
           if (sp > 0.55) {
             const ux = vel.vx / sp;
             const uz = vel.vz / sp;
+            const turn = drag.spinDirValid ? drag.spinDirX * uz - drag.spinDirZ * ux : 0;
+            this.updateHeldSpinAxis(vel.vx, vel.vz, turn, dt);
             if (drag.spinDirValid) {
               const cross = drag.spinDirX * uz - drag.spinDirZ * ux;
               const dot = drag.spinDirX * ux + drag.spinDirZ * uz;
@@ -853,7 +876,7 @@
           // Self-spin in the hand from the very first moment; circling/dragging
           // charges it up further. Rotation is copied to the physics body so
           // the release continues from the visible orientation + momentum.
-          const holdSpeed = Math.min(24, (drag.holdBase + Math.min(4, drag.speedSmoothed) * 0.55) * (1 + heat * 1.9));
+          const holdSpeed = Math.min(40, (drag.holdBase + Math.min(4, drag.speedSmoothed) * 0.55) * (1 + heat * 3.7));
           drag.holdSpeed = holdSpeed;
           this._dragSpinAxis.set(drag.holdAxisX, drag.holdAxisY, drag.holdAxisZ);
           this._dragSpinQuat.setFromAxisAngle(this._dragSpinAxis, holdSpeed * dt);

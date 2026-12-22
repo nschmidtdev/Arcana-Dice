@@ -13,9 +13,9 @@
   const { DieBody, DieMath, DiceCatalog, MatTextureFactory, PoolSystem, DragController, ResultExporter } = Arcana;
 
   const LIFT = 0.58;               // die hovers high above the felt before release
-  const SPIN_BOOST = 2.2;          // whirl charge 0..1 multiplies throw speed by 1..3.2
+  const SPIN_BOOST = 4.0;          // whirl charge 0..1 multiplies throw speed by 1..5
   const MAX_LAUNCH_SPEED = 20.5;   // world units per second
-  const MAX_SPIN = 22;             // angular speed cap in rad/s
+  const MAX_SPIN = 30;             // angular speed cap in rad/s
   const TILT = MatTextureFactory.TILT;
   const COS_T = MatTextureFactory.COS_T;
   const SIN_T = MatTextureFactory.SIN_T;
