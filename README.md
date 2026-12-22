@@ -4,7 +4,11 @@
 
 **3D-Würfeltray mit echter Starrkörper-Physik – W4 bis W100, Custom-Pool und einbettbares Widget für D&D & Pen-&-Paper.**
 
-<img src="docs/demo.gif" width="560" alt="Demo: W20 greifen, in der Hand kreisen, aufladen und werfen">
+<a href="https://nschmidtdev.github.io/Arcana-Dice/">
+  <img src="docs/demo.gif" width="560" alt="Demo: W20 greifen, in der Hand kreisen, aufladen und werfen – zur interaktiven Live-Demo">
+</a>
+
+**[🎲 Live-Demo ausprobieren](https://nschmidtdev.github.io/Arcana-Dice/)** · [Widget-Demo](https://nschmidtdev.github.io/Arcana-Dice/beispiel-einbindung.html)
 
 <sub>W20 greifen, in der Hand kreisen lassen, aufladen und loslassen – die Drehung geht als Schwung in den Flug über.</sub>
 
