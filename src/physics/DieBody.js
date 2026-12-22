@@ -332,7 +332,11 @@
       // Meaningful impacts always kick inward; gentle resting contacts do not.
       for (const [kind, hitSpeed] of Object.entries(this.stepWallHits)) {
         if (hitSpeed < 1.0) continue;
-        const minimum = 1.2 + 0.8 * this.stepWallRandom[kind];
+        // A high random roll can cross the full tray even under a conservative
+        // sliding-friction estimate; lower samples preserve shorter rebounds.
+        const halfSize = kind === 'wallE' || kind === 'wallW' ? this.bounds.x : this.bounds.z;
+        const crossingSpeed = Math.min(this.MAX_BOUNCE_H, Math.sqrt(2 * this.FRICTION * -this.GRAV * 2 * halfSize) + 1);
+        const minimum = 1.2 + this.stepWallRandom[kind] * Math.max(0, crossingSpeed - 1.2);
         if (kind === 'wallE') v.x = Math.min(v.x, -minimum);
         if (kind === 'wallW') v.x = Math.max(v.x, minimum);
         if (kind === 'wallS') v.z = Math.min(v.z, -minimum);
