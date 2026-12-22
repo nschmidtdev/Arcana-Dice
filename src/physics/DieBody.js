@@ -147,6 +147,8 @@
       this.stepImpactKind = 'table';
       this.stepWallKick = 0;
       this.stepWallPreSpin = 0;
+      this.stepWallRandom = {};
+      this.stepWallHits = {};
       this.railCharge = 0;            // 0..1, charged by launch whirl / hard hits
       this.lastTableCount = 0;
       this.lastSpeed = 0;
@@ -177,11 +179,14 @@
         if (un < -1.15) e = this.REST_E;
       } else if (-un > this.WALL_BOUNCE_MIN) {
         const hitSpeed = -un;
+        // Share one random sample between all vertices hitting the same rail.
+        if (this.stepWallRandom[kind] === undefined) this.stepWallRandom[kind] = Math.random();
+        this.stepWallHits[kind] = Math.max(this.stepWallHits[kind] || 0, hitSpeed);
         if (hitSpeed > this.stepWallKick) this.stepWallKick = hitSpeed;
         if (w.length() > this.stepWallPreSpin) this.stepWallPreSpin = w.length();
         const hardness = clamp((hitSpeed - this.WALL_BOUNCE_MIN) / this.WALL_BOUNCE_SPAN, 0, 1);
         e = this.WALL_E_MIN + (this.WALL_E_MAX - this.WALL_E_MIN) * Math.pow(hardness, 0.85) + this.WALL_E_CHARGE * this.railCharge;
-        if (e > this.WALL_E_CAP) e = this.WALL_E_CAP;
+        e = clamp(e * (0.9 + this.stepWallRandom[kind] * 0.4), 0.8, this.WALL_E_CAP);
       }
       this.contacts.push({ rx, ry, rz, nx, ny, nz, e });
     }
@@ -215,6 +220,8 @@
       this.stepImpactKind = 'table';
       this.stepWallKick = 0;
       this.stepWallPreSpin = 0;
+      this.stepWallRandom = {};
+      this.stepWallHits = {};
       let tableCount = 0;
       let penY = 0, penPX = 0, penNX = 0, penPZ = 0, penNZ = 0;
       const bx = this.bounds.x, bz = this.bounds.z;
@@ -320,6 +327,16 @@
             }
           }
         }
+      }
+
+      // Meaningful impacts always kick inward; gentle resting contacts do not.
+      for (const [kind, hitSpeed] of Object.entries(this.stepWallHits)) {
+        if (hitSpeed < 1.0) continue;
+        const minimum = 1.2 + 0.8 * this.stepWallRandom[kind];
+        if (kind === 'wallE') v.x = Math.min(v.x, -minimum);
+        if (kind === 'wallW') v.x = Math.max(v.x, minimum);
+        if (kind === 'wallS') v.z = Math.min(v.z, -minimum);
+        if (kind === 'wallN') v.z = Math.max(v.z, minimum);
       }
 
       // Hard rim hits: speed-dependent chaotic spin (stronger when charged).
