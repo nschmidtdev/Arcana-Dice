@@ -225,7 +225,9 @@
         e: new THREE.Mesh(unitBox, trimMaterial)
       };
       Object.values(walls).forEach((m) => {
-        m.castShadow = true;
+        // Tall walls otherwise cast asymmetric dark bands over the felt.
+        // Dice still cast shadows; only the enclosing frame is excluded.
+        m.castShadow = false;
         m.receiveShadow = true;
         scene.add(m);
       });
@@ -604,14 +606,16 @@
       this.trims.e.scale.set(0.05, 0.03, Math.max(0.1, 2 * Wz - 0.36));
       this.trims.e.position.set(+(Wx + WALL_T / 2), WALL_H + 0.015, 0);
 
-      // Glow strips flush with the inner bumper rails.
-      this.railGlow.N.mesh.position.set(0, 0.018, -Wz + 0.05);
+      // Place flashes on the visible upper inner lip. Floor-level strips are
+      // hidden by the near wall and appear displaced from the far rail.
+      const glowY = WALL_H + 0.04;
+      this.railGlow.N.mesh.position.set(0, glowY, -Wz - 0.06);
       this.railGlow.N.mesh.scale.set(Math.max(0.2, 2 * Wx - 0.12), 0.012, 0.09);
-      this.railGlow.S.mesh.position.set(0, 0.018, Wz - 0.05);
+      this.railGlow.S.mesh.position.set(0, glowY, Wz + 0.06);
       this.railGlow.S.mesh.scale.set(Math.max(0.2, 2 * Wx - 0.12), 0.012, 0.09);
-      this.railGlow.W.mesh.position.set(-Wx + 0.05, 0.018, 0);
+      this.railGlow.W.mesh.position.set(-Wx - 0.06, glowY, 0);
       this.railGlow.W.mesh.scale.set(0.09, 0.012, Math.max(0.2, 2 * Wz - 0.12));
-      this.railGlow.E.mesh.position.set(Wx - 0.05, 0.018, 0);
+      this.railGlow.E.mesh.position.set(Wx + 0.06, glowY, 0);
       this.railGlow.E.mesh.scale.set(0.09, 0.012, Math.max(0.2, 2 * Wz - 0.12));
 
       const drag = this.drag.drag;
