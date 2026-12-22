@@ -54,6 +54,6 @@ test('the rear wall does not create a large black bar above the felt', () => {
     const top = new THREE.Vector3(0, Arcana.MatTextureFactory.WALL_H, z).project(tray.camera);
     const bottom = new THREE.Vector3(0, 0, z).project(tray.camera);
     const fraction = Math.abs(top.y - bottom.y) / 2;
-    assert.ok(fraction < 0.015, `${w}x${h}: rear wall occupies ${(fraction * 100).toFixed(2)}% of the viewport`);
+    assert.ok(fraction < 0.004, `${w}x${h}: rear wall occupies ${(fraction * 100).toFixed(2)}% of the viewport`);
   }
 });

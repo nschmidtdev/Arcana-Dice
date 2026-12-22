@@ -13,7 +13,7 @@
   const SIN_T = Math.sin(TILT);
   // A low visual rim keeps the rear inner face from looking like a black bar.
   // The physics bounds remain vertical planes, so dice cannot escape the tray.
-  const WALL_H = 0.18;
+  const WALL_H = 0.04;
   // Half of the projected wall height: used to center the raised gold frame
   // and the mat artwork on the same optical midpoint.
   const FRAME_LIFT = (WALL_H + 0.015) * SIN_T * 0.5;
