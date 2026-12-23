@@ -344,7 +344,7 @@ index.html?mode=cup&pool=3d6%2B2d8&rolls=4&autoroll=1
 }
 ```
 
-Die DOM-freie Zustandslogik liegt in `src/core/CupState.js`, die Becher-Innenphysik in `src/core/CupInterior.js`; beides ist per `node --test tests/cup-mode.test.cjs tests/cup-interior.test.cjs` testbar. Die Innenphysik ist bewusst eine leichte Partikel-/Kugel-Approximation (kein Starrkörper, keine vollständige Würfel-gegen-Würfel-Innenkollision), reicht aber für sichtbar fliegende Würfel im Becher.
+Die DOM-freie Zustandslogik liegt in `src/core/CupState.js`, die Becher-Innenphysik in `src/core/CupInterior.js`; beides ist per `node --test tests/cup-mode.test.cjs tests/cup-interior.test.cjs` testbar. Die Innenphysik ist bewusst eine leichte Partikel-/Kugel-Approximation (kein Starrkörper, keine vollständige Würfel-gegen-Würfel-Innenkollision), reicht aber für sichtbar fliegende Würfel im Becher. Die Würfel werden im Becher kleiner skaliert (`CupInterior.DIE_SCALE`); die Kollisionsgrenzen nutzen den vollen sichtbaren Mesh-Radius inklusive Sicherheitsmarge, sodass rotierte Würfel weder durch Wand/Boden noch über die Öffnung ragen.
 
 ---
 

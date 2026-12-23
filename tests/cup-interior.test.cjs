@@ -111,3 +111,39 @@ test('damping has a defined end: particles settle, then stay still', () => {
   assert.equal(cup.isSettled(), false);
   assert.ok(cup.kineticEnergy() > 0);
 });
+
+test('visible die bounding sphere stays fully inside the cup at maximum shake', () => {
+  const scale = CupInterior.DIE_SCALE;
+  assert.ok(scale > 0 && scale < 0.5, `expected visibly smaller cup dice, got scale ${scale}`);
+  // Worst-case die radius among the catalog (W4/W100 are largest).
+  const dieRadius = 0.74;
+  const meshRadius = CupInterior.dieMeshRadius(dieRadius);
+  const collisionRadius = CupInterior.dieCollisionRadius(dieRadius);
+  assert.ok(meshRadius === dieRadius * scale);
+  assert.ok(collisionRadius >= meshRadius + 1e-6, 'collision radius must cover the full visible mesh radius');
+
+  const cup = new CupInterior({ random: seeded(99) });
+  const defs = [];
+  for (let i = 0; i < 5; i++) {
+    defs.push({ id: i, r: collisionRadius, x: 0, y: collisionRadius + i * 0.02, z: 0 });
+  }
+  cup.reset(defs);
+  for (let i = 0; i < 420; i++) {
+    const t = i / 60;
+    // Stronger than the maximum drag/auto shake acceleration.
+    cup.step(1 / 60, {
+      ax: Math.sin(t * 37) * 80,
+      az: Math.cos(t * 33) * 80,
+      ay: Math.sin(t * 29) * 35,
+      jitter: 65
+    });
+    for (const p of cup.getParticles()) {
+      const eps = 1e-5;
+      const radial = Math.hypot(p.x, p.z);
+      const maxCenter = cup.radiusAt(p.y) - meshRadius;
+      assert.ok(radial <= maxCenter + eps, `radial ${radial} exceeds cone minus visible radius ${maxCenter}`);
+      assert.ok(p.y - meshRadius >= -eps, `visible die pokes through floor: y=${p.y}, meshR=${meshRadius}`);
+      assert.ok(p.y + meshRadius <= cup.height + eps, `visible die pokes through opening: y=${p.y}, meshR=${meshRadius}`);
+    }
+  }
+});

@@ -1,7 +1,8 @@
 /*
  * Arcana Dice Tray – lightweight cup interior physics (DOM-free, testable in Node).
- * Not a rigid-body simulation: dice are spheres bouncing inside a truncated cone
- * with gravity, wall/floor restitution and damping.
+ * Not a rigid-body simulation: dice are spheres bounced inside a truncated cone
+ * with gravity, wall/floor restitution and damping. Collision radii are sized
+ * to the full visible die mesh bounding sphere (see dieCollisionRadius).
  */
 (function (global) {
   'use strict';
@@ -26,7 +27,7 @@
     static DEFAULTS = {
       topR: 0.675,
       bottomR: 0.495,
-      height: 0.94,
+      height: 0.965,
       gravity: 9.5,
       airDamping: 0.35,
       wallRestitution: 0.48,
@@ -38,6 +39,21 @@
       settleHold: 0.25,
       restThreshold: 0.18
     };
+
+    // Visible dice inside the cup use this uniform scale. Collision bounds use
+    // the full mesh bounding sphere (R * DIE_SCALE) plus a small safety margin,
+    // so rotated meshes never poke through wall, floor or rim.
+    static DIE_SCALE = 0.30;
+    static COLLISION_MARGIN = 1.04;
+    static PAIR_FACTOR = 0.84;
+
+    static dieMeshRadius(dieRadius) {
+      return Math.max(0.001, Number(dieRadius) || 0) * CupInterior.DIE_SCALE;
+    }
+
+    static dieCollisionRadius(dieRadius) {
+      return CupInterior.dieMeshRadius(dieRadius) * CupInterior.COLLISION_MARGIN;
+    }
 
     constructor(options) {
       const opts = options && typeof options === 'object' ? options : {};
@@ -268,7 +284,58 @@
 
         frameImpact = Math.max(frameImpact, this._collide(p, h, !input.active));
       }
+      if (input.active) this._separatePairs();
       if (frameImpact > 0) this.lastImpact = Math.max(this.lastImpact, frameImpact);
+    }
+
+    _separatePairs() {
+      const ps = this.particles;
+      if (ps.length < 2) return;
+      const factor = CupInterior.PAIR_FACTOR;
+      for (let i = 0; i < ps.length; i++) {
+        const a = ps[i];
+        for (let j = i + 1; j < ps.length; j++) {
+          const b = ps[j];
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          let dz = b.z - a.z;
+          let dist = Math.hypot(dx, dy, dz);
+          const minDist = (a.r + b.r) * factor;
+          if (dist >= minDist) continue;
+          if (dist < 1e-6) {
+            const ang = this.random() * TAU;
+            dx = Math.cos(ang);
+            dy = 0.15;
+            dz = Math.sin(ang);
+            dist = Math.hypot(dx, dy, dz);
+          }
+          dx /= dist;
+          dy /= dist;
+          dz /= dist;
+          const overlap = minDist - dist;
+          const push = overlap * 0.5;
+          a.x -= dx * push;
+          a.y -= dy * push;
+          a.z -= dz * push;
+          b.x += dx * push;
+          b.y += dy * push;
+          b.z += dz * push;
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const rvz = b.vz - a.vz;
+          const vn = rvx * dx + rvy * dy + rvz * dz;
+          if (vn < 0) {
+            const imp = vn * 0.5 * 1.2;
+            a.vx += dx * imp;
+            a.vy += dy * imp;
+            a.vz += dz * imp;
+            b.vx -= dx * imp;
+            b.vy -= dy * imp;
+            b.vz -= dz * imp;
+          }
+        }
+      }
+      for (let i = 0; i < ps.length; i++) this.clampParticle(ps[i]);
     }
 
     _collide(p, h, allowSettle) {

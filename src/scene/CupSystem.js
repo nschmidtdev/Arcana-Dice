@@ -12,6 +12,7 @@
   const Rules = Arcana.Rules;
   const { TAU, clamp, easeOutCubic, randFloat, reducedMotion } = Rules;
 
+  const CupInterior = Arcana.CupInterior;
   const CUP_HEIGHT = 1.04;
   const CUP_RADIUS_TOP = 0.72;
   const CUP_RADIUS_BOTTOM = 0.54;
@@ -20,7 +21,7 @@
   const CUP_INNER_BOTTOM = CUP_RADIUS_BOTTOM - CUP_WALL;
   const CUP_FLOOR_LOCAL_Y = -CUP_HEIGHT / 2 + 0.055;
   const CUP_INNER_HEIGHT = (CUP_HEIGHT / 2 - 0.02) - CUP_FLOOR_LOCAL_Y;
-  const INTERIOR_DIE_SCALE = 0.52;
+  const INTERIOR_DIE_SCALE = CupInterior.DIE_SCALE;
   const POUR_ANGLE = 1.18;
 
   class CupSystem {
@@ -63,8 +64,8 @@
       this._wobbleQ = new THREE.Quaternion();
       this._lastRattleAt = 0;
 
-      if (!Arcana.CupInterior) throw new Error('CupInterior ist nicht geladen.');
-      this.interior = new Arcana.CupInterior({
+      if (!CupInterior) throw new Error('CupInterior ist nicht geladen.');
+      this.interior = new CupInterior({
         topR: CUP_INNER_TOP,
         bottomR: CUP_INNER_BOTTOM,
         height: CUP_INNER_HEIGHT,
@@ -319,7 +320,7 @@
     }
 
     interiorRadiusForDie(d) {
-      return Math.max(0.04, d.R * INTERIOR_DIE_SCALE * 0.74);
+      return CupInterior.dieCollisionRadius(d.R);
     }
 
     spawnInteriorDef(idx, d, k, count) {
