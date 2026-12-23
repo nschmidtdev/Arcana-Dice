@@ -106,6 +106,22 @@
         w <= MOBILE_MAX_WIDTH && h > w;
     }
 
+    static isDockAboveViewport(embed) {
+      return !embed;
+    }
+
+    /**
+     * Bench scale for the dock-above layout:
+     * narrow portrait mobile -> 0.90, desktop/landscape -> 1.05, embed -> null
+     * (embed keeps the 3-zone layout with its own 0.90 scale).
+     */
+    static dockScaleFor(width, height, embed) {
+      if (embed) return null;
+      return CupBench.isMobileDockViewport(width, height, false)
+        ? BENCH_SCALE_MOBILE
+        : BENCH_SCALE_FULL;
+    }
+
     static mobileMetrics(scale) {
       const s = clampScale(scale == null ? BENCH_SCALE_MOBILE : scale);
       const cellSize = DIE_EXTENT * s + CELL_GAP;

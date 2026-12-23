@@ -269,14 +269,26 @@
       }
     }
 
-    _isMobileDock() {
+    _isDockAbove() {
+      if (this.stage && typeof this.stage.isDockAboveMode === 'function') {
+        return !!this.stage.isDockAboveMode();
+      }
       return !!(this.stage && typeof this.stage.isMobileDockMode === 'function' && this.stage.isMobileDockMode());
     }
 
+    _dockScale() {
+      if (this.stage && typeof this.stage.getDockScale === 'function') {
+        return this.stage.getDockScale();
+      }
+      return this._isDockAbove() ? CupBench.BENCH_SCALE_FULL : CupBench.BENCH_SCALE_EMBED;
+    }
+
     _benchLayoutFor(count, options) {
-      return this._isMobileDock()
-        ? CupBench.mobileLayout(this.stage.bounds, count, options)
-        : CupBench.layout(this.stage.bounds, count, options);
+      if (this._isDockAbove()) {
+        const opts = Object.assign({ scale: this._dockScale() }, options && typeof options === 'object' ? options : {});
+        return CupBench.mobileLayout(this.stage.bounds, count, opts);
+      }
+      return CupBench.layout(this.stage.bounds, count, options);
     }
 
     _updateBenchVisual() {
@@ -306,11 +318,11 @@
         bar.position.set(b.x, topY + 0.004, b.z);
         bar.scale.set(b.sx, 0.018, b.sz);
       });
-      const mobile = this._isMobileDock();
+      const mobile = this._isDockAbove();
       if (this.benchSlots) {
         if (mobile) {
-          const full = CupBench.mobileLayout(bounds, 10);
-          const tileSize = full.cellSize * 0.90;
+          const full = CupBench.mobileLayout(bounds, 10, { scale: this._dockScale() });
+          const tileSize = Math.max(0.2, full.cellSize - 0.08);
           for (let i = 0; i < this.benchSlots.length; i++) {
             const slot = this.benchSlots[i];
             const pos = full.positions[i];
@@ -327,12 +339,12 @@
 
     layout() {
       const bounds = this.stage.bounds;
-      if (this._isMobileDock()) {
-        // Narrow portrait mobile dock: cup parks above-left of the tray.
-        const dock = CupBench.mobileDock(bounds);
+      if (this._isDockAbove()) {
+        // Dock-above layout (all non-embed viewports): cup parks above-left.
+        const dock = CupBench.mobileDock(bounds, this._dockScale());
         this.basePos.set(dock.cup.x, 0, dock.cup.z);
       } else {
-        // Desktop/embed: parked idle position left of the tray.
+        // Embed: parked idle position left of the tray.
         this.basePos.set(CupBench.cupCenterX(bounds), 0, CupBench.cupCenterZ(bounds));
       }
       this.dir.set(-this.basePos.x, 0, -this.basePos.z);
@@ -902,8 +914,8 @@
       let maxX;
       let minZ;
       let maxZ;
-      if (this._isMobileDock()) {
-        const dock = CupBench.mobileDock(bounds);
+      if (this._isDockAbove()) {
+        const dock = CupBench.mobileDock(bounds, this._dockScale());
         minX = dock.cup.x - 0.20;
         maxX = bounds.x - margin;
         minZ = dock.cup.z - 0.15;
@@ -1267,10 +1279,13 @@
         assetRadius: d.assetRadius,
         radius: d.R
       })) : [];
+      const mobilePortrait = !!(this.stage && typeof this.stage.isMobileDockMode === 'function' && this.stage.isMobileDockMode());
       return {
         visible: this.group.visible,
         benchVisible: !!(this.benchGroup && this.benchGroup.visible),
-        mobileDock: this._isMobileDock(),
+        mobileDock: mobilePortrait,
+        dockAbove: this._isDockAbove(),
+        dockScale: this._dockScale(),
         phase: this.phase,
         pendingIndices: this.pendingIndices.slice(),
         position: this.group.position.toArray(),

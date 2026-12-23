@@ -78,16 +78,71 @@ test('mobile bench 5x2 grid holds all 10 dice at scale >= tray without overlap o
   }
 });
 
-test('desktop 3-zone geometry remains unchanged', () => {
+test('dock scale selection: desktop 1.05, narrow mobile 0.90, embed keeps 3-zone', () => {
+  assert.equal(CupBench.isDockAboveViewport(false), true);
+  assert.equal(CupBench.isDockAboveViewport(true), false);
+  assert.equal(CupBench.dockScaleFor(1440, 1000, false), CupBench.BENCH_SCALE_FULL);
+  assert.equal(CupBench.dockScaleFor(1280, 800, false), CupBench.BENCH_SCALE_FULL);
+  assert.equal(CupBench.dockScaleFor(390, 844, false), CupBench.BENCH_SCALE_MOBILE);
+  assert.equal(CupBench.dockScaleFor(360, 260, true), null);
+  assert.equal(CupBench.dockScaleFor(390, 844, true), null);
+});
+
+test('desktop dock-above fit places cup and 5x2 bench above tray, keeps aspect and margins', () => {
+  for (const aspect of [835 / 864, 747 / 670, 1.2]) {
+    const scale = CupBench.dockScaleFor(1440, 1000, false);
+    const fit = CupBench.mobileStageFit(aspect, { scale });
+    const { Wx, Wz, left, right, top, bottom, dock, trayOuter } = fit;
+    assert.ok(Wx > 0 && Wz > 0);
+    assert.equal(fit.scale, CupBench.BENCH_SCALE_FULL);
+
+    const cameraAspect = (right - left) / (top + bottom);
+    assert.ok(Math.abs(cameraAspect - aspect) < 1e-6, `camera aspect ${cameraAspect} != ${aspect}`);
+
+    // Both dock elements are above the tray, with the cup handle fully in view.
+    assert.ok(dock.bench.zMax < trayOuter.top, 'desktop bench above tray');
+    assert.ok(dock.cup.z + dock.cup.radius < trayOuter.top, 'desktop cup above tray');
+    assert.ok(dock.cup.left >= trayOuter.left - 1e-6 && dock.cup.left - left > 0.15, 'cup handle not clipped');
+    assert.ok(dock.cup.right + CupBench.MOBILE_GAP_X <= dock.bench.left + 1e-6, 'cup and bench do not overlap');
+    assert.ok(dock.bench.right <= trayOuter.right + 1e-6 && right - dock.bench.right > 0.15);
+    assert.ok(dock.bench.left > dock.cup.right, 'cup left of bench');
+
+    // 10 desktop bench dice fit completely in the 5x2 raster at scale 1.05.
+    const layout = CupBench.mobileLayout(fit.bounds, 10, { scale });
+    assert.equal(layout.cols, 5);
+    assert.equal(layout.rows, 2);
+    assert.equal(layout.positions.length, 10);
+    assert.ok(layout.scale >= 1.0);
+    const footprint = CupBench.DIE_EXTENT * layout.scale;
+    const half = footprint / 2;
+    const trim = 0.025;
+    for (let i = 0; i < layout.positions.length; i++) {
+      const p = layout.positions[i];
+      assert.ok(p.x - half >= layout.left + trim - 1e-6);
+      assert.ok(p.x + half <= layout.right - trim + 1e-6);
+      assert.ok(p.z - half >= layout.zMin + trim - 1e-6);
+      assert.ok(p.z + half <= layout.zMax - trim + 1e-6);
+      for (let j = i + 1; j < layout.positions.length; j++) {
+        const q = layout.positions[j];
+        const sepX = Math.abs(p.x - q.x) >= footprint - 1e-6;
+        const sepZ = Math.abs(p.z - q.z) >= footprint - 1e-6;
+        assert.ok(sepX || sepZ, `desktop dice ${i}/${j} overlap`);
+      }
+    }
+  }
+});
+
+test('embed 3-zone geometry remains unchanged (cup left, tray center, bench right)', () => {
   const bounds = { x: 1.75, z: 2.3 };
-  const layout = CupBench.layout(bounds, 10);
+  const embedScale = CupBench.defaultScale(true);
+  assert.equal(embedScale, CupBench.BENCH_SCALE_EMBED);
+  const layout = CupBench.layout(bounds, 10, { scale: embedScale });
   assert.equal(layout.cols, 2);
   assert.equal(layout.rows, 5);
-  assert.equal(layout.scale, CupBench.BENCH_SCALE_FULL);
-  assert.ok(layout.scale >= 1.0);
+  assert.equal(layout.scale, CupBench.BENCH_SCALE_EMBED);
   const wallRight = bounds.x + CupBench.WALL_T;
-  assert.ok(layout.left > wallRight, 'desktop bench remains right of tray');
-  assert.ok(CupBench.cupParking(bounds).rightEdge < -(bounds.x + CupBench.WALL_T), 'desktop cup remains left of tray');
-  assert.equal(CupBench.isMobileDockViewport(1440, 900, false), false);
+  assert.ok(layout.left > wallRight, 'embed bench remains right of tray');
+  assert.ok(CupBench.cupParking(bounds).rightEdge < -(bounds.x + CupBench.WALL_T), 'embed cup remains left of tray');
+  assert.equal(CupBench.isMobileDockViewport(360, 260, false), false);
   assert.equal(CupBench.isMobileDockViewport(360, 260, true), false);
 });

@@ -452,6 +452,20 @@
       return Bench.isMobileDockViewport(w, h, false);
     }
 
+    isDockAboveMode() {
+      if (this.uiMode !== 'cup' || EMBED) return false;
+      return !!(Arcana.CupBench && Arcana.CupBench.isDockAboveViewport(false));
+    }
+
+    getDockScale() {
+      const Bench = Arcana.CupBench;
+      if (!Bench) return 1;
+      const w = Number(global.innerWidth) || 0;
+      const h = Number(global.innerHeight) || 0;
+      const s = Bench.dockScaleFor(w, h, EMBED);
+      return s == null ? Bench.BENCH_SCALE_FULL : s;
+    }
+
     fitCameraToBounds() {
       // Compact embeds crop the outer margins so dice stay large and readable
       // inside a small iframe viewport.
@@ -462,10 +476,10 @@
       let Hc = baseHc;
       let Wx;
       let centerX = 0;
-      if (this.uiMode === 'cup' && Bench && this.isMobileDockMode()) {
-        // Portrait mobile: dock (cup left, 5x2 bench right) sits ABOVE the tray;
-        // maximize tray width and keep the pure physical geometry unstretched.
-        const mf = Bench.mobileStageFit(aspect);
+      if (this.uiMode === 'cup' && Bench && this.isDockAboveMode()) {
+        // All non-embed viewports: dock (cup left, 5x2 bench right) sits ABOVE
+        // the tray; maximize tray size, keep uniform (unstretched) projection.
+        const mf = Bench.mobileStageFit(aspect, { scale: this.getDockScale() });
         return {
           mobileFit: mf,
           Hc: Math.max(mf.top, mf.bottom),
@@ -476,8 +490,8 @@
         };
       }
       if (this.uiMode === 'cup' && Bench) {
-        // Reserve side strips left (parked cup) and right (held-dice bench) of
-        // the tray so all three parts stay visible in every viewport size.
+        // Embed only: keep the established 3-zone layout (cup left, tray center,
+        // bench right) unchanged.
         const leftStrip = Bench.CUP_STRIP_WIDTH;
         const rightStrip = Bench.stripWidth(compact);
         const benchHeight = Bench.metrics(Bench.defaultScale(compact)).height;
