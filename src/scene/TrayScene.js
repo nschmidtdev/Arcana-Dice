@@ -443,6 +443,15 @@
       this.burstGeometry.attributes.position.needsUpdate = true;
     }
 
+    isMobileDockMode() {
+      if (this.uiMode !== 'cup' || EMBED) return false;
+      const Bench = Arcana.CupBench;
+      if (!Bench) return false;
+      const w = Number(global.innerWidth) || 0;
+      const h = Number(global.innerHeight) || 0;
+      return Bench.isMobileDockViewport(w, h, false);
+    }
+
     fitCameraToBounds() {
       // Compact embeds crop the outer margins so dice stay large and readable
       // inside a small iframe viewport.
@@ -453,6 +462,19 @@
       let Hc = baseHc;
       let Wx;
       let centerX = 0;
+      if (this.uiMode === 'cup' && Bench && this.isMobileDockMode()) {
+        // Portrait mobile: dock (cup left, 5x2 bench right) sits ABOVE the tray;
+        // maximize tray width and keep the pure physical geometry unstretched.
+        const mf = Bench.mobileStageFit(aspect);
+        return {
+          mobileFit: mf,
+          Hc: Math.max(mf.top, mf.bottom),
+          halfW: mf.halfW,
+          Wx: mf.Wx,
+          Wz: mf.Wz,
+          centerX: 0
+        };
+      }
       if (this.uiMode === 'cup' && Bench) {
         // Reserve side strips left (parked cup) and right (held-dice bench) of
         // the tray so all three parts stay visible in every viewport size.
@@ -609,11 +631,19 @@
       const Wx = fit.Wx;
       const Wz = fit.Wz;
       const centerX = fit.centerX || 0;
+      const mf = fit.mobileFit || null;
 
-      this.camera.left = centerX - halfW;
-      this.camera.right = centerX + halfW;
-      this.camera.top = Hc + FRAME_LIFT;
-      this.camera.bottom = -Hc + FRAME_LIFT;
+      if (mf) {
+        this.camera.left = mf.left;
+        this.camera.right = mf.right;
+        this.camera.top = mf.top;
+        this.camera.bottom = -mf.bottom;
+      } else {
+        this.camera.left = centerX - halfW;
+        this.camera.right = centerX + halfW;
+        this.camera.top = Hc + FRAME_LIFT;
+        this.camera.bottom = -Hc + FRAME_LIFT;
+      }
       this.camera.updateProjectionMatrix();
       this.camera.updateMatrixWorld();
 
@@ -867,6 +897,21 @@
 
     getCupDebug() {
       return this.cup ? this.cup.getDebug() : null;
+    }
+
+    getLayoutDebug() {
+      return {
+        uiMode: this.uiMode,
+        mobileDock: this.isMobileDockMode(),
+        bounds: { x: this.bounds.x, z: this.bounds.z },
+        camera: {
+          left: this.camera.left,
+          right: this.camera.right,
+          top: this.camera.top,
+          bottom: this.camera.bottom,
+          aspect: this.camera.aspect
+        }
+      };
     }
 
     autoThrow() {

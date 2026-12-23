@@ -447,6 +447,7 @@
           : nextMode === 'cup' || nextMode === 'becher' ? 'cup' : null;
       if (!next || next === state.uiMode || state.mode !== 'idle') return false;
       state.uiMode = next;
+      this.updateMobileDockClass();
       if (next === 'custom') {
         const values = state.custom.last ? state.custom.last.dice.map((d) => d.value) : null;
         if (this.three) this.three.setUiMode('custom', state.custom.pool, values);
@@ -624,6 +625,19 @@
       return state.dieType === t;
     }
 
+    updateMobileDockClass() {
+      const Bench = Arcana.CupBench;
+      const enabled = !!(Bench && this.store.state.uiMode === 'cup' &&
+        Bench.isMobileDockViewport(global.innerWidth, global.innerHeight, EMBED));
+      if (this.dom.app) this.dom.app.classList.toggle('is-mobile-cup-dock', enabled);
+      return enabled;
+    }
+
+    handleViewportChange() {
+      this.updateMobileDockClass();
+      if (this.three && typeof this.three.layout === 'function') this.three.layout();
+    }
+
     getPublicState() {
       const state = this.store.state;
       const base = {
@@ -732,6 +746,7 @@
       state.cup.rolls = this.cup.rolls;
       const wasCup = state.uiMode === 'cup';
       state.uiMode = 'cup';
+      this.updateMobileDockClass();
       this.cupPendingIndices = null;
       if (changed || !wasCup) {
         this.lastResultPayload = null;
@@ -1022,6 +1037,8 @@
 
       global.addEventListener('keydown', (event) => this.handleKeydown(event));
       global.addEventListener('message', (event) => this.bridge.handleIncomingMessage(event));
+      global.addEventListener('resize', () => this.handleViewportChange());
+      global.addEventListener('orientationchange', () => this.handleViewportChange());
       global.addEventListener('blur', () => {
         if (this.three) this.three.cancelDragSafe();
       });
@@ -1035,6 +1052,7 @@
       store.load();
       this.bridge.applyUrlConfig();
       this.syncCupFromStore();
+      this.updateMobileDockClass();
       this.mainView.updateSoundButton();
 
       this.mainView.syncModeSwitch();

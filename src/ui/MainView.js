@@ -11,6 +11,7 @@
     DICE, DICE_ORDER, MAX_POOL, POOL_PRESETS, reducedMotion,
     verdictFor, customVerdict, poolMatchesSpec
   } = Rules;
+  const MOBILE_HINT_TEXT = 'BECHER ZIEHEN · TIPPEN LEGT AB';
 
   class MainView {
     constructor({ dom, store, widget, cup }) {
@@ -399,9 +400,12 @@
       dom.resultNumber.textContent = '?';
       dom.resultNumber.classList.remove('is-wide');
       dom.resultTitle.textContent = 'Becher bereit';
+      const mobileDock = !!(dom.app && dom.app.classList.contains('is-mobile-cup-dock'));
       dom.resultSub.textContent = cs && cs.rollsLeft <= 0
         ? 'Keine Würfe mehr – starte einen neuen Zug.'
-        : 'Becher ziehen oder schütteln – Klick auf einen Würfel legt ihn auf die Ablage.';
+        : (mobileDock
+          ? 'Becher ziehen oder schütteln – Tippen auf einen Würfel legt ihn auf die Ablage.'
+          : 'Becher ziehen oder schütteln – Klick auf einen Würfel legt ihn auf die Ablage.');
       dom.poolResults.hidden = true;
       dom.poolResults.innerHTML = '';
       this.fillMeter(Math.min(max, 20));
@@ -504,6 +508,11 @@
         dom.stageHintText.textContent = mode === 'flying'
           ? 'Becher schüttelt …'
           : cupNoRolls ? 'Neuer Zug nötig' : 'Becher ziehen · Klick legt ab';
+        if (dom.mobileStageHintText) {
+          dom.mobileStageHintText.textContent = mode === 'flying'
+            ? 'BECHER SCHÜTTELT …'
+            : cupNoRolls ? 'NEUER ZUG NÖTIG' : MOBILE_HINT_TEXT;
+        }
       } else if (custom) {
         dom.stageHintText.textContent = mode === 'dragging'
           ? 'Loslassen zum Schleudern'

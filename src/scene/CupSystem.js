@@ -243,26 +243,61 @@
         this.benchGroup.add(bar);
         this.benchTrim.push(bar);
       }
+      // 5x2 slot tiles for the narrow-portrait mobile dock layout.
+      this.benchSlotMat = new THREE.MeshStandardMaterial({
+        color: 0x3a1420,
+        roughness: 0.68,
+        metalness: 0.18
+      });
+      this.benchSlotEdgeMat = new THREE.LineBasicMaterial({
+        color: 0x9b7442,
+        transparent: true,
+        opacity: 0.58
+      });
+      const slotGeo = new THREE.BoxGeometry(1, 1, 1);
+      const slotEdgeGeo = new THREE.EdgesGeometry(slotGeo);
+      this.benchSlots = [];
+      for (let i = 0; i < CupBench.MAX_SLOTS; i++) {
+        const slot = new THREE.Group();
+        const tile = new THREE.Mesh(slotGeo, this.benchSlotMat);
+        tile.receiveShadow = true;
+        slot.add(tile);
+        slot.add(new THREE.LineSegments(slotEdgeGeo, this.benchSlotEdgeMat));
+        slot.visible = false;
+        this.benchGroup.add(slot);
+        this.benchSlots.push(slot);
+      }
+    }
+
+    _isMobileDock() {
+      return !!(this.stage && typeof this.stage.isMobileDockMode === 'function' && this.stage.isMobileDockMode());
+    }
+
+    _benchLayoutFor(count, options) {
+      return this._isMobileDock()
+        ? CupBench.mobileLayout(this.stage.bounds, count, options)
+        : CupBench.layout(this.stage.bounds, count, options);
     }
 
     _updateBenchVisual() {
       if (!this.benchGroup) return;
       const bounds = this.stage.bounds;
-      const layout = CupBench.layout(bounds, 0);
+      const layout = this._benchLayoutFor(0);
       const left = layout.left;
       const right = layout.right;
       const width = right - left;
       const padZMin = layout.zMin;
       const padZMax = layout.zMax;
       const depth = Math.max(0.2, padZMax - padZMin);
+      const cz = (padZMin + padZMax) / 2;
       const topY = CupBench.SURFACE_Y;
       const cx = (left + right) / 2;
-      this.benchPad.position.set(cx, topY - 0.03, 0);
+      this.benchPad.position.set(cx, topY - 0.03, cz);
       this.benchPad.scale.set(width, 0.06, depth);
       const t = 0.022;
       const bars = [
-        { x: left + t / 2, z: 0, sx: t, sz: depth + t },
-        { x: right - t / 2, z: 0, sx: t, sz: depth + t },
+        { x: left + t / 2, z: cz, sx: t, sz: depth + t },
+        { x: right - t / 2, z: cz, sx: t, sz: depth + t },
         { x: cx, z: padZMin + t / 2, sx: width, sz: t },
         { x: cx, z: padZMax - t / 2, sx: width, sz: t }
       ];
@@ -271,13 +306,35 @@
         bar.position.set(b.x, topY + 0.004, b.z);
         bar.scale.set(b.sx, 0.018, b.sz);
       });
+      const mobile = this._isMobileDock();
+      if (this.benchSlots) {
+        if (mobile) {
+          const full = CupBench.mobileLayout(bounds, 10);
+          const tileSize = full.cellSize * 0.90;
+          for (let i = 0; i < this.benchSlots.length; i++) {
+            const slot = this.benchSlots[i];
+            const pos = full.positions[i];
+            slot.visible = true;
+            slot.position.set(pos.x, topY + 0.004, pos.z);
+            slot.scale.set(tileSize, 0.008, tileSize);
+          }
+        } else {
+          this.benchSlots.forEach((slot) => { slot.visible = false; });
+        }
+      }
       this.benchGroup.visible = this.stage.uiMode === 'cup';
     }
 
     layout() {
       const bounds = this.stage.bounds;
-      // Parked idle position: left of the tray, outside the left wall.
-      this.basePos.set(CupBench.cupCenterX(bounds), 0, CupBench.cupCenterZ(bounds));
+      if (this._isMobileDock()) {
+        // Narrow portrait mobile dock: cup parks above-left of the tray.
+        const dock = CupBench.mobileDock(bounds);
+        this.basePos.set(dock.cup.x, 0, dock.cup.z);
+      } else {
+        // Desktop/embed: parked idle position left of the tray.
+        this.basePos.set(CupBench.cupCenterX(bounds), 0, CupBench.cupCenterZ(bounds));
+      }
       this.dir.set(-this.basePos.x, 0, -this.basePos.z);
       if (this.dir.lengthSq() < 1e-6) this.dir.set(1, 0, 1);
       this.dir.normalize();
@@ -292,7 +349,7 @@
       if (!pool || !pool.poolDice || !pool.poolDice.length) return;
       const held = [];
       pool.poolDice.forEach((d, i) => { if (d.cupHeld) held.push(i); });
-      const layout = CupBench.layout(this.stage.bounds, held.length);
+      const layout = this._benchLayoutFor(held.length);
       this._benchLayout = layout;
       held.forEach((idx, k) => {
         const d = pool.poolDice[idx];
@@ -388,7 +445,11 @@
       const y = CupBench.SURFACE_Y + restH * scale;
       const quat = d.benchQuat ? d.benchQuat.clone() : d.mesh.quaternion.clone();
       return {
-        pos: new THREE.Vector3(slot.x, y, slot.z),
+        pos: new THREE.Vector3(
+          slot.x,
+          y + (layout && layout.mobile ? 0.008 : 0),
+          slot.z
+        ),
         quat,
         scale
       };
@@ -450,7 +511,7 @@
         if (d.cupHeld) heldIndices.push(i);
       });
       const bounds = this.stage.bounds;
-      const layout = CupBench.layout(bounds, heldIndices.length);
+      const layout = this._benchLayoutFor(heldIndices.length);
       this._benchLayout = layout;
       const slotByIndex = new Map();
       heldIndices.forEach((idx, k) => { slotByIndex.set(idx, layout.positions[k]); });
@@ -712,7 +773,7 @@
           d.mesh.visible = true;
           if (d.cupHeld) heldIndices.push(i);
         });
-        const layout = CupBench.layout(this.stage.bounds, heldIndices.length);
+        const layout = this._benchLayoutFor(heldIndices.length);
         this._benchLayout = layout;
         const slotByIndex = new Map();
         heldIndices.forEach((idx, k) => { slotByIndex.set(idx, layout.positions[k]); });
@@ -837,9 +898,24 @@
       if (this.phase !== 'drag') return;
       const bounds = this.stage.bounds;
       const margin = CUP_RADIUS_TOP * 0.86;
-      const minX = CupBench.cupCenterX(bounds) - CupBench.CUP_SLACK;
-      const nx = clamp(x, minX, bounds.x - margin);
-      const nz = clamp(z, -(bounds.z - margin), bounds.z - margin);
+      let minX;
+      let maxX;
+      let minZ;
+      let maxZ;
+      if (this._isMobileDock()) {
+        const dock = CupBench.mobileDock(bounds);
+        minX = dock.cup.x - 0.20;
+        maxX = bounds.x - margin;
+        minZ = dock.cup.z - 0.15;
+        maxZ = bounds.z - margin;
+      } else {
+        minX = CupBench.cupCenterX(bounds) - CupBench.CUP_SLACK;
+        maxX = bounds.x - margin;
+        minZ = -(bounds.z - margin);
+        maxZ = bounds.z - margin;
+      }
+      const nx = clamp(x, minX, maxX);
+      const nz = clamp(z, minZ, maxZ);
       if (Math.hypot(nx - this.dragTarget.x, nz - this.dragTarget.z) > 0.002) {
         this.dragMoved = true;
         this.lastDragMoveAt = performance.now();
@@ -1194,9 +1270,11 @@
       return {
         visible: this.group.visible,
         benchVisible: !!(this.benchGroup && this.benchGroup.visible),
+        mobileDock: this._isMobileDock(),
         phase: this.phase,
         pendingIndices: this.pendingIndices.slice(),
         position: this.group.position.toArray(),
+        basePos: this.basePos.toArray(),
         quaternion: this.group.quaternion.toArray(),
         screen,
         heldCount: pool && pool.poolDice ? pool.poolDice.filter((d) => d.cupHeld).length : 0,

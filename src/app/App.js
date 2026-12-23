@@ -58,6 +58,8 @@
       stageFallback: $('#stageFallback'),
       stageHint: $('#stageHint'),
       stageHintText: $('#stageHintText'),
+      mobileStageHint: $('#mobileStageHint'),
+      mobileStageHintText: $('#mobileStageHintText'),
       stageMeta: $('#stageMeta'),
       spinFill: $('#spinFill'),
       spinMult: $('#spinMult'),

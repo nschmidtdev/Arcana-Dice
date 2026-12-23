@@ -27,8 +27,21 @@
   const CELL_GAP = 0.10;
   const BENCH_SCALE_FULL = 1.05;
   const BENCH_SCALE_EMBED = 0.90;
+  const BENCH_SCALE_MOBILE = 0.90;
   const BENCH_MIN_SCALE = 0.75;
   const BENCH_MAX_SCALE = 1.10;
+  const MOBILE_MAX_WIDTH = 560;
+  const MOBILE_COLS = 5;
+  const MOBILE_ROWS = 2;
+  const MOBILE_GAP_X = 0.16;
+  const MOBILE_GAP_Z = 0.18;
+  const MOBILE_INSET = 0.12;
+  const MOBILE_SIDE_MARGIN = 0.10;
+  const MOBILE_MARGIN_Y = 0.12;
+  const CUP_HEIGHT = 1.04;
+  const WALL_H = 0.04;
+  const COS_TILT = Math.cos(17 * Math.PI / 180);
+  const SIN_TILT = Math.sin(17 * Math.PI / 180);
 
   function clamp(v, lo, hi) {
     return Math.min(hi, Math.max(lo, v));
@@ -75,8 +88,161 @@
     static CELL_GAP = CELL_GAP;
     static BENCH_SCALE_FULL = BENCH_SCALE_FULL;
     static BENCH_SCALE_EMBED = BENCH_SCALE_EMBED;
+    static BENCH_SCALE_MOBILE = BENCH_SCALE_MOBILE;
     static BENCH_MIN_SCALE = BENCH_MIN_SCALE;
     static BENCH_MAX_SCALE = BENCH_MAX_SCALE;
+    static MOBILE_MAX_WIDTH = MOBILE_MAX_WIDTH;
+    static MOBILE_COLS = MOBILE_COLS;
+    static MOBILE_ROWS = MOBILE_ROWS;
+    static MOBILE_GAP_X = MOBILE_GAP_X;
+    static MOBILE_GAP_Z = MOBILE_GAP_Z;
+    static MOBILE_INSET = MOBILE_INSET;
+
+    static isMobileDockViewport(width, height, embed) {
+      if (embed) return false;
+      const w = Number(width);
+      const h = Number(height);
+      return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 &&
+        w <= MOBILE_MAX_WIDTH && h > w;
+    }
+
+    static mobileMetrics(scale) {
+      const s = clampScale(scale == null ? BENCH_SCALE_MOBILE : scale);
+      const cellSize = DIE_EXTENT * s + CELL_GAP;
+      const width = MOBILE_COLS * cellSize + PAD * 2;
+      const height = MOBILE_ROWS * cellSize + PAD * 2;
+      return {
+        scale: s,
+        cellSize,
+        footprint: DIE_EXTENT * s,
+        width,
+        height,
+        cols: MOBILE_COLS,
+        rows: MOBILE_ROWS
+      };
+    }
+
+    static mobileDock(bounds, scale) {
+      const m = CupBench.mobileMetrics(scale);
+      const outerLeft = -(bounds.x + WALL_T);
+      const outerRight = bounds.x + WALL_T;
+      const benchRight = outerRight - MOBILE_INSET;
+      const benchLeft = benchRight - m.width;
+      const benchZMax = -(bounds.z + WALL_T + MOBILE_GAP_Z);
+      const benchZMin = benchZMax - m.height;
+      const benchCenterX = (benchLeft + benchRight) / 2;
+      const benchCenterZ = (benchZMin + benchZMax) / 2;
+      const cupLeft = outerLeft + MOBILE_INSET;
+      const cupX = cupLeft + CUP_LEFT_EXTENT;
+      const cupZ = benchCenterZ;
+      return {
+        scale: m.scale,
+        metrics: m,
+        bench: {
+          left: benchLeft,
+          right: benchRight,
+          zMin: benchZMin,
+          zMax: benchZMax,
+          centerX: benchCenterX,
+          centerZ: benchCenterZ
+        },
+        cup: {
+          x: cupX,
+          z: cupZ,
+          left: cupLeft,
+          right: cupX + CUP_RADIUS_TOP,
+          radius: CUP_RADIUS_TOP,
+          leftExtent: CUP_LEFT_EXTENT
+        }
+      };
+    }
+
+    static mobileLayout(bounds, count, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const scale = opts.scale != null ? clampScale(opts.scale) : BENCH_SCALE_MOBILE;
+      const dock = CupBench.mobileDock(bounds, scale);
+      const m = dock.metrics;
+      const n = Math.max(0, Math.min(MAX_SLOTS, Math.floor(Number(count) || 0)));
+      const cell = m.cellSize;
+      const positions = [];
+      for (let k = 0; k < n; k++) {
+        const col = k % MOBILE_COLS;
+        const row = Math.floor(k / MOBILE_COLS);
+        positions.push({
+          x: dock.bench.centerX + (col - (MOBILE_COLS - 1) / 2) * cell,
+          z: dock.bench.centerZ + (row - (MOBILE_ROWS - 1) / 2) * cell
+        });
+      }
+      return {
+        mobile: true,
+        count: n,
+        cols: MOBILE_COLS,
+        rows: MOBILE_ROWS,
+        left: dock.bench.left,
+        right: dock.bench.right,
+        zMin: dock.bench.zMin,
+        zMax: dock.bench.zMax,
+        cellW: cell,
+        cellH: cell,
+        cellSize: cell,
+        scale: m.scale,
+        metrics: m,
+        positions,
+        cup: dock.cup,
+        bench: dock.bench
+      };
+    }
+
+    /**
+     * Pure camera/tray fit for the narrow-portrait mobile dock layout:
+     * cup upper-left, 5x2 bench upper-right, tray below maximized in width.
+     * Returns metric-compatible tray bounds plus asymmetric camera frustum.
+     */
+    static mobileStageFit(aspect, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const aspectN = Number(aspect);
+      const safeAspect = Number.isFinite(aspectN) && aspectN > 0.15 ? aspectN : 0.65;
+      const scale = opts.scale != null ? clampScale(opts.scale) : BENCH_SCALE_MOBILE;
+      const m = CupBench.mobileMetrics(scale);
+      const cupWidth = CUP_LEFT_EXTENT + CUP_RADIUS_TOP;
+      const requiredTrayWidth = 2 * MOBILE_INSET + cupWidth + MOBILE_GAP_X + m.width;
+      const halfW = requiredTrayWidth / 2 + MOBILE_SIDE_MARGIN;
+      const Wx = halfW - MOBILE_SIDE_MARGIN - WALL_T;
+      const viewHeight = (2 * halfW) / safeAspect;
+      const topExtra = Math.max(
+        WALL_T * COS_TILT + WALL_H * SIN_TILT,
+        (WALL_T + MOBILE_GAP_Z + m.height) * COS_TILT + SURFACE_Y * SIN_TILT,
+        (WALL_T + MOBILE_GAP_Z + m.height / 2 + CUP_RADIUS_TOP) * COS_TILT + CUP_HEIGHT * SIN_TILT
+      );
+      const bottomExtra = WALL_T * COS_TILT;
+      const Wz = (viewHeight - topExtra - bottomExtra - 2 * MOBILE_MARGIN_Y) / (2 * COS_TILT);
+      const top = Wz * COS_TILT + topExtra + MOBILE_MARGIN_Y;
+      const bottom = Wz * COS_TILT + bottomExtra + MOBILE_MARGIN_Y;
+      const bounds = { x: Wx, z: Wz };
+      return {
+        mobile: true,
+        aspect: safeAspect,
+        scale,
+        Wx,
+        Wz,
+        bounds,
+        halfW,
+        centerX: 0,
+        left: -halfW,
+        right: halfW,
+        top,
+        bottom,
+        viewHeight: top + bottom,
+        requiredTrayWidth,
+        dock: CupBench.mobileDock(bounds, scale),
+        trayOuter: {
+          left: -(Wx + WALL_T),
+          right: Wx + WALL_T,
+          top: -(Wz + WALL_T),
+          bottom: Wz + WALL_T
+        }
+      };
+    }
 
     static defaultScale(embed) {
       const isEmbed = embed == null

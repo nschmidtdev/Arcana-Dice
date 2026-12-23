@@ -1279,6 +1279,52 @@ h1 em {
   .dice-picker { gap: 5px; }
 }
 
+/* ---------- Mobile cup dock (narrow portrait only) ---------- */
+.mobile-stage-hint { display: none; }
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .app.is-mobile-cup-dock .stage-shell {
+    flex-direction: column;
+    align-self: stretch;
+    height: auto;
+    gap: 0;
+  }
+  .app.is-mobile-cup-dock .stage-frame {
+    flex: 0 0 auto;
+    height: max(72svh, 140vw);
+    min-height: 0;
+    border-radius: 24px;
+  }
+  .app.is-mobile-cup-dock .stage-top { padding: 10px 12px 7px; }
+  .app.is-mobile-cup-dock .stage-bottom { display: none; }
+  .app.is-mobile-cup-dock .dice-picker { display: none; }
+  .app.is-mobile-cup-dock .mobile-stage-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin: 8px 2px 0;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: rgba(9, 7, 13, 0.5);
+    color: var(--muted);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .app.is-mobile-cup-dock .mobile-stage-hint::before {
+    content: "◆";
+    color: var(--gold);
+    font-size: 8px;
+    letter-spacing: 0;
+  }
+  .app.is-mobile-cup-dock .panel { gap: 12px; padding: 2px 4px 8px; }
+  .app.is-mobile-cup-dock .cup-panel { padding: 11px 12px 10px; }
+}
+
 @media (max-height: 840px) and (min-width: 1021px) {
   .panel { gap: 10px; }
   h1 { font-size: clamp(38px, 3.6vw, 52px); }
