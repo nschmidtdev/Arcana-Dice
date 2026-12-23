@@ -42,11 +42,9 @@
       this.cupBaseY = CUP_HEIGHT / 2;
 
       this.dragActive = false;
-      this.dragMoved = false;
       this.dragTarget = new THREE.Vector3(-1.5, 0, -1.5);
       this.dragVelX = 0;
       this.dragVelZ = 0;
-      this.lastDragMoveAt = 0;
       this.lastDragDirX = 0;
       this.lastDragDirZ = 1;
       this.dragPeakSpeed = 0;
@@ -952,7 +950,6 @@
       this.pendingIndices = pending;
       this.phase = 'drag';
       this.dragActive = true;
-      this.dragMoved = false;
       this.dragVelX = 0;
       this.dragVelZ = 0;
       this.dragPeakSpeed = 0;
@@ -965,7 +962,6 @@
       this.lastDragDirX = initialDir.x;
       this.lastDragDirZ = initialDir.z;
       this.dragTarget.set(this.group.position.x, 0, this.group.position.z);
-      this.lastDragMoveAt = now;
       this.poured = false;
       this.pourDuration = reducedMotion ? 220 : 500;
       this.returnDuration = reducedMotion ? 180 : 420;
@@ -994,10 +990,6 @@
       }
       const nx = clamp(x, minX, maxX);
       const nz = clamp(z, minZ, maxZ);
-      if (Math.hypot(nx - this.dragTarget.x, nz - this.dragTarget.z) > 0.002) {
-        this.dragMoved = true;
-        this.lastDragMoveAt = performance.now();
-      }
       this.dragTarget.set(nx, 0, nz);
     }
 
@@ -1175,10 +1167,8 @@
       });
       this._syncInteriorMeshes(dt);
       this._handleRattle();
-
-      if (this.dragMoved && frameNow - this.lastDragMoveAt > (reducedMotion ? 320 : 650)) {
-        this.releaseManualShake();
-      }
+      // Releasing the pointer (pointerup/pointercancel) or an explicit
+      // releaseManualShake() is the only way out of the held drag phase.
     }
 
     resolveMatDiceObstacle() {
