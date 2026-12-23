@@ -48,8 +48,14 @@
           this.finishThrow(rawResult);
         },
         onPoolSettle: (results) => {
-          if (this.store.state.uiMode === 'cup') this.finishCupThrow(results);
-          else this.finishPoolThrow(results);
+          if (this.store.state.uiMode === 'cup') {
+            if (this.three && typeof this.three.triggerCupSettlePop === 'function') {
+              this.three.triggerCupSettlePop();
+            }
+            this.finishCupThrow(results);
+          } else {
+            this.finishPoolThrow(results);
+          }
         },
         onCupDieClick: (index) => {
           this.apiToggleHold(index);

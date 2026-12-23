@@ -466,6 +466,12 @@
       return s == null ? Bench.BENCH_SCALE_FULL : s;
     }
 
+    getCupBenchSpec() {
+      const dice = this.pool && Array.isArray(this.pool.poolDice) ? this.pool.poolDice : [];
+      const types = dice.map((d) => d && d.type).filter(Boolean);
+      return { count: types.length, types };
+    }
+
     fitCameraToBounds() {
       // Compact embeds crop the outer margins so dice stay large and readable
       // inside a small iframe viewport.
@@ -477,9 +483,10 @@
       let Wx;
       let centerX = 0;
       if (this.uiMode === 'cup' && Bench && this.isDockAboveMode()) {
-        // All non-embed viewports: dock (cup left, 5x2 bench right) sits ABOVE
-        // the tray; maximize tray size, keep uniform (unstretched) projection.
-        const mf = Bench.mobileStageFit(aspect, { scale: this.getDockScale() });
+        // All non-embed viewports: dock (cup left, dynamic bench right) sits
+        // ABOVE the tray; maximize tray size, keep uniform projection.
+        const spec = this.getCupBenchSpec();
+        const mf = Bench.mobileStageFit(aspect, Object.assign({ scale: this.getDockScale() }, spec));
         return {
           mobileFit: mf,
           Hc: Math.max(mf.top, mf.bottom),
@@ -491,10 +498,11 @@
       }
       if (this.uiMode === 'cup' && Bench) {
         // Embed only: keep the established 3-zone layout (cup left, tray center,
-        // bench right) unchanged.
+        // bench right) while the right bench follows the actual pool.
+        const spec = this.getCupBenchSpec();
         const leftStrip = Bench.CUP_STRIP_WIDTH;
-        const rightStrip = Bench.stripWidth(compact);
-        const benchHeight = Bench.metrics(Bench.defaultScale(compact)).height;
+        const rightStrip = Bench.stripWidth(compact, spec);
+        const benchHeight = Bench.metrics(Bench.defaultScale(compact), spec).height;
         const margin = compact ? 0.08 : 0.12;
         const benchMarginY = compact ? 0.10 : 0.12;
         if (Hc < benchHeight / 2 + benchMarginY) Hc = benchHeight / 2 + benchMarginY;
@@ -619,6 +627,11 @@
         this.pool.poolGroup.visible = true;
         this.ringMesh.visible = false;
         this.pool.sync(counts || {}, values || null, next === 'cup' ? (held || null) : null);
+        if (next === 'cup') {
+          // Re-run layout now that the actual cup pool (count/types) is known:
+          // bench metrics and camera fit depend on it.
+          this.layout();
+        }
         if (this.cup) {
           if (next === 'cup') {
             this.cup.setVisible(true);
@@ -907,6 +920,10 @@
 
     setCupHeld(held, options) {
       if (this.cup) this.cup.setHeldFlags(held, options);
+    }
+
+    triggerCupSettlePop(now) {
+      return this.cup ? this.cup.triggerSettlePop(now) : false;
     }
 
     getCupDebug() {

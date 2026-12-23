@@ -21,9 +21,20 @@
   const CUP_SLACK = 0.26;
   const CUP_STRIP_WIDTH = CUP_GAP + CUP_RADIUS_TOP + CUP_LEFT_EXTENT + CUP_SLACK;
 
-  // Largest die footprint extent at scale 1.0 (measured across all die types
-  // and rest orientations; W100 is the worst case at ~1.44 world units).
+  // Measured die footprint extents at scale 1.0 (largest bounding-box extent
+  // across rest orientations). The bench cell only needs to fit the largest
+  // die type that is actually in the cup pool; d100 remains the worst case.
+  const DIE_EXTENTS = {
+    d4: 1.167,
+    d6: 0.808,
+    d8: 1.012,
+    d10: 1.110,
+    d12: 1.139,
+    d20: 1.218,
+    d100: 1.440
+  };
   const DIE_EXTENT = 1.44;
+  const BENCH_COLS = 5;
   const CELL_GAP = 0.10;
   const BENCH_SCALE_FULL = 1.05;
   const BENCH_SCALE_EMBED = 0.90;
@@ -31,7 +42,7 @@
   const BENCH_MIN_SCALE = 0.75;
   const BENCH_MAX_SCALE = 1.10;
   const MOBILE_MAX_WIDTH = 560;
-  const MOBILE_COLS = 5;
+  const MOBILE_COLS = BENCH_COLS;
   const MOBILE_ROWS = 2;
   const MOBILE_GAP_X = 0.16;
   const MOBILE_GAP_Z = 0.18;
@@ -52,23 +63,182 @@
     return clamp(Number(scale) || BENCH_SCALE_FULL, minScale, BENCH_MAX_SCALE);
   }
 
-  function metricsFor(scale) {
+  function normalizeDieType(raw) {
+    const Rules = Arcana.Rules;
+    if (Rules && typeof Rules.normalizeDieType === 'function') {
+      const t = Rules.normalizeDieType(raw);
+      if (t) return t;
+    }
+    const s = String(raw == null ? '' : raw).toLowerCase().trim().replace(/^w/, 'd');
+    return DIE_EXTENTS[s] ? s : null;
+  }
+
+  function typesFromCounts(counts) {
+    if (!counts || typeof counts !== 'object') return [];
+    const sums = {};
+    Object.keys(counts).forEach((rawKey) => {
+      const key = normalizeDieType(rawKey);
+      const n = Number(counts[rawKey]);
+      if (!key || !Number.isFinite(n) || n <= 0) return;
+      sums[key] = (sums[key] || 0) + Math.floor(n);
+    });
+    const order = (Arcana.Rules && Arcana.Rules.DICE_ORDER) || Object.keys(DIE_EXTENTS);
+    const out = [];
+    order.forEach((rawType) => {
+      const type = normalizeDieType(rawType);
+      if (!type || !sums[type]) return;
+      const n = Math.min(MAX_SLOTS, sums[type]);
+      for (let i = 0; i < n; i++) out.push(type);
+    });
+    Object.keys(sums).forEach((type) => {
+      if (order.some((t) => normalizeDieType(t) === type)) return;
+      const n = Math.min(MAX_SLOTS, sums[type]);
+      for (let i = 0; i < n; i++) out.push(type);
+    });
+    return out.slice(0, MAX_SLOTS);
+  }
+
+  function typesFromInput(input) {
+    if (input == null) return [];
+    if (Array.isArray(input)) {
+      const out = [];
+      input.forEach((raw) => {
+        const type = normalizeDieType(raw);
+        if (type) out.push(type);
+      });
+      return out.slice(0, MAX_SLOTS);
+    }
+    if (typeof input === 'string') {
+      const direct = normalizeDieType(input);
+      if (direct) return [direct];
+      const Rules = Arcana.Rules;
+      if (Rules && typeof Rules.parsePoolSpec === 'function') {
+        const counts = Rules.parsePoolSpec(input);
+        if (counts) return typesFromCounts(counts);
+      }
+      return [];
+    }
+    if (typeof input === 'object') return typesFromCounts(input);
+    return [];
+  }
+
+  function maxExtentForTypes(types) {
+    if (!types || !types.length) return DIE_EXTENT;
+    let max = 0;
+    types.forEach((raw) => {
+      const type = normalizeDieType(raw);
+      if (!type) return;
+      max = Math.max(max, DIE_EXTENTS[type] || DIE_EXTENT);
+    });
+    return max > 0 ? max : DIE_EXTENT;
+  }
+
+  /**
+   * Resolve bench geometry input. `count` is authoritative when given; the
+   * options may carry `types` (array), `pool`/`dice` (counts, spec string or
+   * type array), `dieType`, or an explicit `extent`. Slot count always follows
+   * the actual cup pool count, never a fixed 10-slot raster.
+   */
+  function resolveSpec(count, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    let source = null;
+    if (Object.prototype.hasOwnProperty.call(opts, 'types')) source = opts.types;
+    else if (Object.prototype.hasOwnProperty.call(opts, 'diceTypes')) source = opts.diceTypes;
+    else if (Object.prototype.hasOwnProperty.call(opts, 'pool')) source = opts.pool;
+    else if (Object.prototype.hasOwnProperty.call(opts, 'dice')) source = opts.dice;
+    else if (Object.prototype.hasOwnProperty.call(opts, 'dieType')) source = opts.dieType;
+
+    const types = typesFromInput(source);
+    let n;
+    if (count !== undefined && count !== null && Number.isFinite(Number(count))) {
+      n = Math.floor(Number(count));
+    } else if (opts.count !== undefined && opts.count !== null && Number.isFinite(Number(opts.count))) {
+      n = Math.floor(Number(opts.count));
+    } else {
+      n = types.length || MAX_SLOTS;
+    }
+    n = Math.max(0, Math.min(MAX_SLOTS, n));
+
+    let extent = null;
+    if (opts.extent !== undefined && opts.extent !== null && Number.isFinite(Number(opts.extent)) && Number(opts.extent) > 0) {
+      extent = Number(opts.extent);
+    } else if (opts.maxExtent !== undefined && opts.maxExtent !== null && Number.isFinite(Number(opts.maxExtent)) && Number(opts.maxExtent) > 0) {
+      extent = Number(opts.maxExtent);
+    } else if (types.length) {
+      extent = maxExtentForTypes(types);
+    } else {
+      extent = DIE_EXTENT;
+    }
+
+    return { count: n, types, extent };
+  }
+
+  function specFromOptions(options, fallbackCount) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const count = fallbackCount !== undefined && fallbackCount !== null && Number.isFinite(Number(fallbackCount))
+      ? fallbackCount
+      : (opts.count !== undefined && opts.count !== null ? opts.count : null);
+    return resolveSpec(count, opts);
+  }
+
+  /**
+   * Horizontal bench composition: one row up to 5 slots, two rows from 6
+   * slots (5 + remainder). Cell size follows the largest die in the pool.
+   */
+  function computeMetrics(spec, scale) {
     const s = clampScale(scale);
-    const cellSize = DIE_EXTENT * s + CELL_GAP;
-    const width = 2 * cellSize + PAD * 2;
-    const height = 5 * cellSize + PAD * 2;
+    const n = spec.count;
+    const ext = spec.extent > 0 ? spec.extent : DIE_EXTENT;
+    const cols = n <= 0 ? 0 : Math.min(BENCH_COLS, n);
+    const rows = n <= 0 ? 0 : (n <= BENCH_COLS ? 1 : Math.ceil(n / BENCH_COLS));
+    const footprint = ext * s;
+    const cellSize = footprint + CELL_GAP;
+    const width = cols * cellSize + PAD * 2;
+    const height = rows * cellSize + PAD * 2;
     return {
       scale: s,
+      extent: ext,
       cellSize,
-      footprint: DIE_EXTENT * s,
+      footprint,
       width,
       height,
-      cols: 2,
-      rows: 5
+      cols,
+      rows,
+      count: n,
+      slots: n
     };
   }
 
-  const BENCH_STRIP_WIDTH = GAP + metricsFor(BENCH_SCALE_FULL).width;
+  function positionsFor(centerX, centerZ, metrics) {
+    const n = metrics.count;
+    if (!n) return [];
+    const cell = metrics.cellSize;
+    const positions = [];
+    for (let k = 0; k < n; k++) {
+      const row = k < BENCH_COLS ? 0 : 1;
+      const rowStart = row * BENCH_COLS;
+      const rowLen = Math.min(BENCH_COLS, n - rowStart);
+      const col = k - rowStart;
+      positions.push({
+        x: centerX + (col - (rowLen - 1) / 2) * cell,
+        z: centerZ + (row - (metrics.rows - 1) / 2) * cell
+      });
+    }
+    return positions;
+  }
+
+  function defaultScaleFor(embed) {
+    const isEmbed = embed == null
+      ? !!(Arcana.Rules && Arcana.Rules.EMBED)
+      : !!embed;
+    return clampScale(isEmbed ? BENCH_SCALE_EMBED : BENCH_SCALE_FULL);
+  }
+
+  function metricsFor(scale, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const s = scale == null ? defaultScaleFor(opts.embed) : clampScale(scale);
+    return computeMetrics(specFromOptions(opts, null), s);
+  }
 
   class CupBench {
     static MAX_SLOTS = MAX_SLOTS;
@@ -83,8 +253,10 @@
     static CUP_LEFT_EXTENT = CUP_LEFT_EXTENT;
     static CUP_SLACK = CUP_SLACK;
     static CUP_STRIP_WIDTH = CUP_STRIP_WIDTH;
-    static BENCH_STRIP_WIDTH = BENCH_STRIP_WIDTH;
+    static BENCH_STRIP_WIDTH = GAP + metricsFor(BENCH_SCALE_FULL).width;
     static DIE_EXTENT = DIE_EXTENT;
+    static DIE_EXTENTS = DIE_EXTENTS;
+    static BENCH_COLS = BENCH_COLS;
     static CELL_GAP = CELL_GAP;
     static BENCH_SCALE_FULL = BENCH_SCALE_FULL;
     static BENCH_SCALE_EMBED = BENCH_SCALE_EMBED;
@@ -97,6 +269,20 @@
     static MOBILE_GAP_X = MOBILE_GAP_X;
     static MOBILE_GAP_Z = MOBILE_GAP_Z;
     static MOBILE_INSET = MOBILE_INSET;
+
+    static dieExtent(type) {
+      const t = normalizeDieType(type);
+      return t ? (DIE_EXTENTS[t] || DIE_EXTENT) : DIE_EXTENT;
+    }
+
+    static extentForPool(input) {
+      const types = typesFromInput(input);
+      return types.length ? maxExtentForTypes(types) : DIE_EXTENT;
+    }
+
+    static extentFor(input) {
+      return CupBench.extentForPool(input);
+    }
 
     static isMobileDockViewport(width, height, embed) {
       if (embed) return false;
@@ -122,24 +308,34 @@
         : BENCH_SCALE_FULL;
     }
 
-    static mobileMetrics(scale) {
-      const s = clampScale(scale == null ? BENCH_SCALE_MOBILE : scale);
-      const cellSize = DIE_EXTENT * s + CELL_GAP;
-      const width = MOBILE_COLS * cellSize + PAD * 2;
-      const height = MOBILE_ROWS * cellSize + PAD * 2;
-      return {
-        scale: s,
-        cellSize,
-        footprint: DIE_EXTENT * s,
-        width,
-        height,
-        cols: MOBILE_COLS,
-        rows: MOBILE_ROWS
-      };
+    static mobileMetrics(scaleOrOptions, maybeOptions) {
+      let scale = null;
+      let opts = {};
+      if (scaleOrOptions && typeof scaleOrOptions === 'object') {
+        opts = scaleOrOptions;
+        scale = opts.scale;
+      } else {
+        scale = scaleOrOptions;
+        opts = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+      }
+      const s = scale == null ? (opts.scale != null ? opts.scale : BENCH_SCALE_MOBILE) : scale;
+      const spec = specFromOptions(opts, opts.count != null ? opts.count : null);
+      return computeMetrics(spec, s);
     }
 
-    static mobileDock(bounds, scale) {
-      const m = CupBench.mobileMetrics(scale);
+    static mobileDock(bounds, scaleOrOptions, maybeOptions) {
+      let scale = null;
+      let opts = {};
+      if (scaleOrOptions && typeof scaleOrOptions === 'object') {
+        opts = scaleOrOptions;
+        scale = opts.scale;
+      } else {
+        scale = scaleOrOptions;
+        opts = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+      }
+      const s = scale == null ? (opts.scale != null ? opts.scale : BENCH_SCALE_MOBILE) : scale;
+      const spec = specFromOptions(opts, opts.count != null ? opts.count : null);
+      const m = computeMetrics(spec, s);
       const outerLeft = -(bounds.x + WALL_T);
       const outerRight = bounds.x + WALL_T;
       const benchRight = outerRight - MOBILE_INSET;
@@ -150,10 +346,13 @@
       const benchCenterZ = (benchZMin + benchZMax) / 2;
       const cupLeft = outerLeft + MOBILE_INSET;
       const cupX = cupLeft + CUP_LEFT_EXTENT;
-      const cupZ = benchCenterZ;
+      // Center the cup vertically with the bench, but never let a single short
+      // bench row push the cup past the bench's lower edge toward the tray.
+      const cupZ = benchZMax - Math.max(m.height / 2, CUP_RADIUS_TOP);
       return {
         scale: m.scale,
         metrics: m,
+        spec: { count: spec.count, types: spec.types, extent: spec.extent },
         bench: {
           left: benchLeft,
           right: benchRight,
@@ -176,42 +375,38 @@
     static mobileLayout(bounds, count, options) {
       const opts = options && typeof options === 'object' ? options : {};
       const scale = opts.scale != null ? clampScale(opts.scale) : BENCH_SCALE_MOBILE;
-      const dock = CupBench.mobileDock(bounds, scale);
-      const m = dock.metrics;
-      const n = Math.max(0, Math.min(MAX_SLOTS, Math.floor(Number(count) || 0)));
-      const cell = m.cellSize;
-      const positions = [];
-      for (let k = 0; k < n; k++) {
-        const col = k % MOBILE_COLS;
-        const row = Math.floor(k / MOBILE_COLS);
-        positions.push({
-          x: dock.bench.centerX + (col - (MOBILE_COLS - 1) / 2) * cell,
-          z: dock.bench.centerZ + (row - (MOBILE_ROWS - 1) / 2) * cell
-        });
-      }
+      const spec = specFromOptions(opts, count);
+      const m = computeMetrics(spec, scale);
+      const dock = CupBench.mobileDock(bounds, scale, { count: spec.count, extent: spec.extent });
+      const positions = positionsFor(dock.bench.centerX, dock.bench.centerZ, m);
       return {
         mobile: true,
-        count: n,
-        cols: MOBILE_COLS,
-        rows: MOBILE_ROWS,
+        count: spec.count,
+        cols: m.cols,
+        rows: m.rows,
         left: dock.bench.left,
         right: dock.bench.right,
         zMin: dock.bench.zMin,
         zMax: dock.bench.zMax,
-        cellW: cell,
-        cellH: cell,
-        cellSize: cell,
+        cellW: m.cellSize,
+        cellH: m.cellSize,
+        cellSize: m.cellSize,
+        footprint: m.footprint,
+        extent: m.extent,
+        width: m.width,
+        height: m.height,
         scale: m.scale,
         metrics: m,
         positions,
         cup: dock.cup,
-        bench: dock.bench
+        bench: dock.bench,
+        types: spec.types
       };
     }
 
     /**
      * Pure camera/tray fit for the narrow-portrait mobile dock layout:
-     * cup upper-left, 5x2 bench upper-right, tray below maximized in width.
+     * cup upper-left, dynamic bench upper-right, tray below maximized in width.
      * Returns metric-compatible tray bounds plus asymmetric camera frustum.
      */
     static mobileStageFit(aspect, options) {
@@ -219,22 +414,25 @@
       const aspectN = Number(aspect);
       const safeAspect = Number.isFinite(aspectN) && aspectN > 0.15 ? aspectN : 0.65;
       const scale = opts.scale != null ? clampScale(opts.scale) : BENCH_SCALE_MOBILE;
-      const m = CupBench.mobileMetrics(scale);
+      const spec = specFromOptions(opts, opts.count != null ? opts.count : null);
+      const m = computeMetrics(spec, scale);
       const cupWidth = CUP_LEFT_EXTENT + CUP_RADIUS_TOP;
       const requiredTrayWidth = 2 * MOBILE_INSET + cupWidth + MOBILE_GAP_X + m.width;
       const halfW = requiredTrayWidth / 2 + MOBILE_SIDE_MARGIN;
       const Wx = halfW - MOBILE_SIDE_MARGIN - WALL_T;
       const viewHeight = (2 * halfW) / safeAspect;
+      const cupDockOffset = Math.max(m.height / 2, CUP_RADIUS_TOP);
       const topExtra = Math.max(
         WALL_T * COS_TILT + WALL_H * SIN_TILT,
         (WALL_T + MOBILE_GAP_Z + m.height) * COS_TILT + SURFACE_Y * SIN_TILT,
-        (WALL_T + MOBILE_GAP_Z + m.height / 2 + CUP_RADIUS_TOP) * COS_TILT + CUP_HEIGHT * SIN_TILT
+        (WALL_T + MOBILE_GAP_Z + cupDockOffset + CUP_RADIUS_TOP) * COS_TILT + CUP_HEIGHT * SIN_TILT
       );
       const bottomExtra = WALL_T * COS_TILT;
       const Wz = (viewHeight - topExtra - bottomExtra - 2 * MOBILE_MARGIN_Y) / (2 * COS_TILT);
       const top = Wz * COS_TILT + topExtra + MOBILE_MARGIN_Y;
       const bottom = Wz * COS_TILT + bottomExtra + MOBILE_MARGIN_Y;
       const bounds = { x: Wx, z: Wz };
+      const dockOpts = { count: spec.count, extent: spec.extent };
       return {
         mobile: true,
         aspect: safeAspect,
@@ -250,7 +448,9 @@
         bottom,
         viewHeight: top + bottom,
         requiredTrayWidth,
-        dock: CupBench.mobileDock(bounds, scale),
+        benchCount: spec.count,
+        benchExtent: spec.extent,
+        dock: CupBench.mobileDock(bounds, scale, dockOpts),
         trayOuter: {
           left: -(Wx + WALL_T),
           right: Wx + WALL_T,
@@ -261,18 +461,35 @@
     }
 
     static defaultScale(embed) {
-      const isEmbed = embed == null
-        ? !!(Arcana.Rules && Arcana.Rules.EMBED)
-        : !!embed;
-      return clampScale(isEmbed ? BENCH_SCALE_EMBED : BENCH_SCALE_FULL);
+      return defaultScaleFor(embed);
     }
 
-    static metrics(scale) {
-      return metricsFor(scale == null ? CupBench.defaultScale() : scale);
+    static metrics(scaleOrOptions, maybeOptions) {
+      let scale = null;
+      let opts = {};
+      if (scaleOrOptions && typeof scaleOrOptions === 'object') {
+        opts = scaleOrOptions;
+        scale = opts.scale;
+      } else {
+        scale = scaleOrOptions;
+        opts = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+      }
+      const s = scale == null ? (opts.scale != null ? opts.scale : CupBench.defaultScale(opts.embed)) : scale;
+      return metricsFor(s, opts);
     }
 
-    static stripWidth(embed) {
-      return GAP + metricsFor(CupBench.defaultScale(embed)).width;
+    static metricsForCount(count, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const scale = opts.scale != null ? opts.scale : CupBench.defaultScale(opts.embed);
+      return computeMetrics(specFromOptions(opts, count), scale);
+    }
+
+    static stripWidth(embed, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const isEmbed = embed == null ? opts.embed : embed;
+      const scale = opts.scale != null ? opts.scale : CupBench.defaultScale(isEmbed);
+      const spec = specFromOptions(opts, opts.count != null ? opts.count : null);
+      return GAP + computeMetrics(spec, scale).width;
     }
 
     static cupCenterX(bounds) {
@@ -300,20 +517,26 @@
       return bounds.x + WALL_T + GAP;
     }
 
-    static right(bounds) {
-      return CupBench.left(bounds) + metricsFor(CupBench.defaultScale()).width;
+    static right(bounds, count, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const spec = specFromOptions(opts, count != null ? count : null);
+      const m = computeMetrics(spec, CupBench.defaultScale(opts.embed));
+      return CupBench.left(bounds) + m.width;
     }
 
-    static centerX(bounds) {
-      return CupBench.left(bounds) + metricsFor(CupBench.defaultScale()).width / 2;
+    static centerX(bounds, count, options) {
+      return (CupBench.left(bounds) + CupBench.right(bounds, count, options)) / 2;
     }
 
-    static zMin() {
-      return -metricsFor(CupBench.defaultScale()).height / 2;
+    static zMin(count, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const spec = specFromOptions(opts, count != null ? count : null);
+      const m = computeMetrics(spec, CupBench.defaultScale(opts.embed));
+      return -m.height / 2;
     }
 
-    static zMax() {
-      return metricsFor(CupBench.defaultScale()).height / 2;
+    static zMax(count, options) {
+      return -CupBench.zMin(count, options);
     }
 
     static layout(bounds, count, options) {
@@ -321,36 +544,34 @@
       const scale = opts.scale != null
         ? clampScale(opts.scale)
         : CupBench.defaultScale(opts.embed);
-      const m = metricsFor(scale);
+      const spec = specFromOptions(opts, count);
+      const m = computeMetrics(spec, scale);
       const left = bounds.x + WALL_T + GAP;
       const right = left + m.width;
       const zMin = -m.height / 2;
       const zMax = m.height / 2;
-      const n = Math.max(0, Math.min(MAX_SLOTS, Math.floor(Number(count) || 0)));
-      if (!n) {
-        return {
-          count: 0, cols: 0, rows: 0, left, right, zMin, zMax,
-          cellW: m.cellSize, cellH: m.cellSize, cellSize: m.cellSize,
-          scale: m.scale, metrics: m, positions: []
-        };
-      }
-      const cols = n <= 5 ? 1 : 2;
-      const rows = Math.ceil(n / cols);
-      const cell = m.cellSize;
       const cx = left + m.width / 2;
-      const positions = [];
-      for (let k = 0; k < n; k++) {
-        const col = Math.floor(k / rows);
-        const row = k % rows;
-        positions.push({
-          x: cx + (col - (cols - 1) / 2) * cell,
-          z: (row - (rows - 1) / 2) * cell
-        });
-      }
+      const positions = positionsFor(cx, 0, m);
       return {
-        count: n, cols, rows, left, right, zMin, zMax,
-        cellW: cell, cellH: cell, cellSize: cell,
-        scale: m.scale, metrics: m, positions
+        mobile: false,
+        count: spec.count,
+        cols: m.cols,
+        rows: m.rows,
+        left,
+        right,
+        zMin,
+        zMax,
+        cellW: m.cellSize,
+        cellH: m.cellSize,
+        cellSize: m.cellSize,
+        footprint: m.footprint,
+        extent: m.extent,
+        width: m.width,
+        height: m.height,
+        scale: m.scale,
+        metrics: m,
+        positions,
+        types: spec.types
       };
     }
 
@@ -365,7 +586,9 @@
       if (Array.isArray(heldFlags)) {
         heldFlags.forEach((v, i) => { if (v) indices.push(i); });
       }
-      const l = CupBench.layout(bounds, indices.length, options);
+      if (!indices.length) return [];
+      const total = Array.isArray(heldFlags) ? heldFlags.length : indices.length;
+      const l = CupBench.layout(bounds, total, options);
       return indices.map((dieIndex, k) => ({
         dieIndex,
         x: l.positions[k].x,

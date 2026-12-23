@@ -15,6 +15,7 @@
   const CupInterior = Arcana.CupInterior;
   const CupBench = Arcana.CupBench;
   const CupPour = Arcana.CupPour;
+  const SettlePop = Arcana.SettlePop;
   const CUP_HEIGHT = 1.04;
   const CUP_RADIUS_TOP = CupBench ? CupBench.CUP_RADIUS_TOP : 0.72;
   const CUP_RADIUS_BOTTOM = CupBench ? CupBench.CUP_RADIUS_BOTTOM : 0.54;
@@ -72,6 +73,7 @@
 
       this.benchTransitions = new Map();
       this._benchLayout = null;
+      this.settlePop = SettlePop ? new SettlePop({ reducedMotion }) : null;
 
       if (!CupInterior) throw new Error('CupInterior ist nicht geladen.');
       if (!CupBench) throw new Error('CupBench ist nicht geladen.');
@@ -283,12 +285,33 @@
       return this._isDockAbove() ? CupBench.BENCH_SCALE_FULL : CupBench.BENCH_SCALE_EMBED;
     }
 
+    _benchPoolInfo() {
+      const pool = this.stage && this.stage.pool;
+      const types = pool && Array.isArray(pool.poolDice)
+        ? pool.poolDice.map((d) => d && d.type).filter(Boolean)
+        : [];
+      return { count: types.length, types };
+    }
+
+    _benchSpecOptions() {
+      const info = this._benchPoolInfo();
+      return { count: info.count, types: info.types };
+    }
+
     _benchLayoutFor(count, options) {
+      // The bench is always sized for the complete cup pool (slot count =
+      // pool dice count, cell size = largest die type in the pool). Held dice
+      // occupy the first slots; unused slots remain empty for this throw.
+      const info = this._benchPoolInfo();
+      const n = info.count || Math.max(0, Math.floor(Number(count) || 0));
+      const opts = Object.assign({ types: info.types, count: n }, options && typeof options === 'object' ? options : {});
+      opts.count = n;
+      if (!opts.types || !opts.types.length) opts.types = info.types;
       if (this._isDockAbove()) {
-        const opts = Object.assign({ scale: this._dockScale() }, options && typeof options === 'object' ? options : {});
-        return CupBench.mobileLayout(this.stage.bounds, count, opts);
+        if (opts.scale == null) opts.scale = this._dockScale();
+        return CupBench.mobileLayout(this.stage.bounds, n, opts);
       }
-      return CupBench.layout(this.stage.bounds, count, options);
+      return CupBench.layout(this.stage.bounds, n, opts);
     }
 
     _updateBenchVisual() {
@@ -318,20 +341,18 @@
         bar.position.set(b.x, topY + 0.004, b.z);
         bar.scale.set(b.sx, 0.018, b.sz);
       });
-      const mobile = this._isDockAbove();
       if (this.benchSlots) {
-        if (mobile) {
-          const full = CupBench.mobileLayout(bounds, 10, { scale: this._dockScale() });
-          const tileSize = Math.max(0.2, full.cellSize - 0.08);
-          for (let i = 0; i < this.benchSlots.length; i++) {
-            const slot = this.benchSlots[i];
-            const pos = full.positions[i];
-            slot.visible = true;
-            slot.position.set(pos.x, topY + 0.004, pos.z);
-            slot.scale.set(tileSize, 0.008, tileSize);
+        const tileSize = Math.max(0.18, layout.cellSize - 0.08);
+        for (let i = 0; i < this.benchSlots.length; i++) {
+          const slot = this.benchSlots[i];
+          const pos = layout.positions[i];
+          if (!pos) {
+            slot.visible = false;
+            continue;
           }
-        } else {
-          this.benchSlots.forEach((slot) => { slot.visible = false; });
+          slot.visible = true;
+          slot.position.set(pos.x, topY + 0.004, pos.z);
+          slot.scale.set(tileSize, 0.008, tileSize);
         }
       }
       this.benchGroup.visible = this.stage.uiMode === 'cup';
@@ -341,7 +362,7 @@
       const bounds = this.stage.bounds;
       if (this._isDockAbove()) {
         // Dock-above layout (all non-embed viewports): cup parks above-left.
-        const dock = CupBench.mobileDock(bounds, this._dockScale());
+        const dock = CupBench.mobileDock(bounds, this._dockScale(), this._benchSpecOptions());
         this.basePos.set(dock.cup.x, 0, dock.cup.z);
       } else {
         // Embed: parked idle position left of the tray.
@@ -402,6 +423,7 @@
       this.poured = false;
       this.benchTransitions.clear();
       if (this.interior) this.interior.clear();
+      if (this.settlePop) this.settlePop.cancel();
       const pool = this.stage.pool;
       if (pool && pool.poolDice) {
         pool.poolDice.forEach((d) => {
@@ -414,6 +436,46 @@
       }
       this._updateBenchVisual();
       this.resetPose();
+    }
+
+    _clearSettlePop() {
+      if (this.settlePop) this.settlePop.cancel();
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return;
+      pool.poolDice.forEach((d) => {
+        if (!d || d.inCup || d.inBench) return;
+        d.mesh.scale.setScalar(d.baseScale || 1);
+      });
+    }
+
+    // Purely visual one-shot scale bump after the thrown tray dice have
+    // settled. Physics, body transforms and bench dice stay untouched.
+    triggerSettlePop(now) {
+      if (!this.settlePop) return false;
+      if (this.phase === 'shake' || this.phase === 'pour' || this.phase === 'drag') return false;
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return false;
+      const ids = [];
+      pool.poolDice.forEach((d) => {
+        if (d && !d.inCup && !d.inBench && !d.cupHeld) ids.push(d.index);
+      });
+      if (!ids.length) return false;
+      const t = Number.isFinite(Number(now)) ? Number(now) : performance.now();
+      return this.settlePop.trigger(ids, t);
+    }
+
+    _applySettlePop(frameNow) {
+      if (!this.settlePop) return;
+      const wasActive = this.settlePop.active;
+      if (wasActive) this.settlePop.update(frameNow);
+      if (!wasActive && !this.settlePop.active) return;
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return;
+      pool.poolDice.forEach((d) => {
+        if (!d || d.inCup || d.inBench) return;
+        const factor = this.settlePop.scaleFor(d.index, frameNow);
+        d.mesh.scale.setScalar((d.baseScale || 1) * factor);
+      });
     }
 
     resetPose() {
@@ -741,6 +803,7 @@
       this.dragActive = false;
       this.poured = false;
       this.benchTransitions.clear();
+      this._clearSettlePop();
       if (!pool || !pool.poolDice) {
         this.resetPose();
         return;
@@ -774,6 +837,7 @@
       this.dragActive = false;
       this.poured = false;
       this.benchTransitions.clear();
+      this._clearSettlePop();
       this.interior.clear();
       const pool = this.stage.pool;
       if (pool && pool.poolDice) {
@@ -830,6 +894,7 @@
         this.resetPose();
       }
       this.layout();
+      this._clearSettlePop();
       const pending = indices.filter((i) => !!pool.poolDice[i]);
       this._prepareInterior(pending, true);
       pool.poolDice.forEach((d, i) => {
@@ -869,6 +934,7 @@
       } else {
         this.phase = 'idle';
       }
+      this._clearSettlePop();
       const pending = indices.filter((i) => !!pool.poolDice[i]);
       this._prepareInterior(pending, true);
       pool.poolDice.forEach((d, i) => {
@@ -915,7 +981,7 @@
       let minZ;
       let maxZ;
       if (this._isDockAbove()) {
-        const dock = CupBench.mobileDock(bounds, this._dockScale());
+        const dock = CupBench.mobileDock(bounds, this._dockScale(), this._benchSpecOptions());
         minX = dock.cup.x - 0.20;
         maxX = bounds.x - margin;
         minZ = dock.cup.z - 0.15;
@@ -1009,6 +1075,8 @@
         automatic: profile.automatic,
         count: this.pendingIndices.length
       };
+      this._clearSettlePop();
+      if (this.settlePop) this.settlePop.arm();
       this.pendingIndices.forEach((idx) => {
         const d = pool.poolDice[idx];
         if (!d) return;
@@ -1179,6 +1247,7 @@
       if (this.benchGroup && this.benchGroup.visible !== visible) this.benchGroup.visible = visible;
       if (!visible) return;
       this._updateBenchTransitions(frameNow);
+      this._applySettlePop(frameNow);
       if (this.phase === 'idle') {
         this.group.position.copy(this._basePosePos);
         this.group.quaternion.copy(this._identityQ);
@@ -1296,10 +1365,14 @@
         inCup: pool && pool.poolDice ? pool.poolDice.filter((d) => d.inCup).length : 0,
         inBench: pool && pool.poolDice ? pool.poolDice.filter((d) => d.inBench).length : 0,
         benchTransitions: this.benchTransitions.size,
+        benchSlotsVisible: this.benchSlots ? this.benchSlots.filter((s) => s.visible).length : 0,
         bench: this._benchLayout,
         pourPower: this.pourPower,
         pourProfile: this.pourProfile,
         lastPourInfo: this.lastPourInfo,
+        settlePop: this.settlePop ? Object.assign({}, this.settlePop.getState(), {
+          durationMs: this.settlePop.durationMs()
+        }) : null,
         basePos: this.basePos.toArray(),
         dice,
         interior: this.interior.getParticles(),
