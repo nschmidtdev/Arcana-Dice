@@ -287,6 +287,179 @@
       return { vertices: pts, rawPolygons };
     }
 
+    faceAdjacent(f, g) {
+      let shared = 0;
+      for (const id of f.ids) {
+        if (g.ids.includes(id)) shared++;
+      }
+      return shared >= 2;
+    }
+
+    oppositeFaceIndex(faces, index) {
+      const n = faces[index].n;
+      let best = -1;
+      let bestDot = Infinity;
+      for (let i = 0; i < faces.length; i++) {
+        if (i === index) continue;
+        const d = n.dot(faces[i].n);
+        if (d < bestDot) { bestDot = d; best = i; }
+      }
+      return best;
+    }
+
+    topFaceIndex(faces) {
+      let best = 0;
+      let bestScore = -Infinity;
+      for (let i = 0; i < faces.length; i++) {
+        const n = faces[i].n;
+        const score = n.y * 10 + n.z * 0.01 + n.x * 0.0001;
+        if (score > bestScore) { bestScore = score; best = i; }
+      }
+      return best;
+    }
+
+    tangentBasis(n) {
+      const e1 = new THREE.Vector3(1, 0, 0);
+      if (Math.abs(n.x) > 0.85) e1.set(0, 1, 0);
+      if (Math.abs(n.y) > 0.85) e1.set(0, 0, 1);
+      e1.addScaledVector(n, -e1.dot(n)).normalize();
+      const e2 = new THREE.Vector3().crossVectors(n, e1).normalize();
+      return { e1, e2 };
+    }
+
+    // Ring of faces around a face, in clockwise order as seen from outside.
+    sortFacesClockwise(faces, centerIndex, indices) {
+      const center = faces[centerIndex];
+      const { e1, e2 } = this.tangentBasis(center.n);
+      const d = new THREE.Vector3();
+      return indices.slice().sort((a, b) => {
+        d.copy(faces[a].centroid).sub(center.centroid);
+        const aa = -Math.atan2(d.dot(e2), d.dot(e1));
+        d.copy(faces[b].centroid).sub(center.centroid);
+        const bb = -Math.atan2(d.dot(e2), d.dot(e1));
+        return ((aa % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - ((bb % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      });
+    }
+
+    /*
+     * Conventional layouts of real tabletop dice:
+     *  - D6: opposite faces sum to 7, 1-2-3 share a corner right-handed.
+     *  - D8: opposite faces sum to 9, even/odd split with balanced vertices
+     *        (vertex sums 10/16/18/18/20/26 like leading manufacturers).
+     *  - D10: odds on one pole, evens on the other, opposite faces sum to 11.
+     *  - D12: opposite faces sum to 13; 1 is surrounded clockwise by 4,6,5,10,2.
+     *  - D20: opposite faces sum to 21; 20 sits in the even hemisphere and the
+     *         clockwise ring around 20 is 2,18,4,14,6,16,8,10,12.
+     */
+    assignStandardNumbers(faces, type) {
+      if (type === 'd6') {
+        this.assignFaceNumbers(faces, type);
+        return;
+      }
+
+      if (type === 'd8') {
+        const center = this.topFaceIndex(faces);
+        const opp = this.oppositeFaceIndex(faces, center);
+        this.applyFaceNumber(faces[center], 8, type);
+        this.applyFaceNumber(faces[opp], 1, type);
+        const neighbors = [];
+        for (let i = 0; i < faces.length; i++) {
+          if (i === center || i === opp) continue;
+          if (this.faceAdjacent(faces[center], faces[i])) neighbors.push(i);
+        }
+        const ring = this.sortFacesClockwise(faces, center, neighbors);
+        const ringValues = [2, 6, 5];
+        ring.forEach((idx, k) => {
+          const v = ringValues[k % ringValues.length];
+          const o = this.oppositeFaceIndex(faces, idx);
+          this.applyFaceNumber(faces[idx], v, type);
+          this.applyFaceNumber(faces[o], 9 - v, type);
+        });
+        return;
+      }
+
+      if (type === 'd10') {
+        const upper = [];
+        for (let i = 0; i < faces.length; i++) {
+          if (faces[i].n.y > 0) upper.push(i);
+        }
+        // Clockwise around the +Y pole: (x, z) with tangent basis (+X, +Z -> clockwise = atan2(z, x)).
+        upper.sort((a, b) => {
+          const ca = faces[a].centroid, cb = faces[b].centroid;
+          const aa = Math.atan2(ca.z, ca.x);
+          const bb = Math.atan2(cb.z, cb.x);
+          return ((aa % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - ((bb % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        });
+        const oddValues = [1, 3, 5, 7, 9];
+        upper.forEach((idx, k) => {
+          const v = oddValues[k % oddValues.length];
+          const o = this.oppositeFaceIndex(faces, idx);
+          this.applyFaceNumber(faces[idx], v, type);
+          this.applyFaceNumber(faces[o], 11 - v, type);
+        });
+        return;
+      }
+
+      if (type === 'd12') {
+        const center = this.topFaceIndex(faces);
+        this.applyFaceNumber(faces[center], 1, type);
+        const neighbors = [];
+        for (let i = 0; i < faces.length; i++) {
+          if (i !== center && this.faceAdjacent(faces[center], faces[i])) neighbors.push(i);
+        }
+        const ring = this.sortFacesClockwise(faces, center, neighbors);
+        const ringValues = [4, 6, 5, 10, 2];
+        ring.forEach((idx, k) => {
+          const v = ringValues[k % ringValues.length];
+          const o = this.oppositeFaceIndex(faces, idx);
+          this.applyFaceNumber(faces[idx], v, type);
+          this.applyFaceNumber(faces[o], 13 - v, type);
+        });
+        const o1 = this.oppositeFaceIndex(faces, center);
+        this.applyFaceNumber(faces[o1], 12, type);
+        return;
+      }
+
+      if (type === 'd20') {
+        const center = this.topFaceIndex(faces);
+        const opp = this.oppositeFaceIndex(faces, center);
+        // BFS face distances (0 = top, 1 = edge neighbors, 2 = second ring, 3+ = lower hemisphere).
+        const dist = new Array(faces.length).fill(Infinity);
+        dist[center] = 0;
+        const queue = [center];
+        while (queue.length) {
+          const cur = queue.shift();
+          for (let i = 0; i < faces.length; i++) {
+            if (dist[i] !== Infinity) continue;
+            if (this.faceAdjacent(faces[cur], faces[i])) {
+              dist[i] = dist[cur] + 1;
+              queue.push(i);
+            }
+          }
+        }
+        const ring = [];
+        for (let i = 0; i < faces.length; i++) {
+          if (i !== center && dist[i] <= 2) ring.push(i);
+        }
+        let ordered = this.sortFacesClockwise(faces, center, ring);
+        // Start on a direct neighbor so the 3 edge-neighbors land at 2, 14 and 8.
+        const startAt = ordered.findIndex((idx) => dist[idx] === 1);
+        if (startAt > 0) ordered = ordered.slice(startAt).concat(ordered.slice(0, startAt));
+        const ringValues = [2, 18, 4, 14, 6, 16, 8, 10, 12];
+        this.applyFaceNumber(faces[center], 20, type);
+        this.applyFaceNumber(faces[opp], 1, type);
+        ordered.forEach((idx, k) => {
+          const v = ringValues[k % ringValues.length];
+          const o = this.oppositeFaceIndex(faces, idx);
+          this.applyFaceNumber(faces[idx], v, type);
+          this.applyFaceNumber(faces[o], 21 - v, type);
+        });
+        return;
+      }
+
+      this.assignFaceNumbers(faces, type);
+    }
+
     /* Pair each W100 face with the face pointing most nearly opposite it. */
     assignHundredNumbers(faces) {
       const F = faces.length;
@@ -607,7 +780,7 @@
       } else if (type === 'd100') {
         this.assignHundredNumbers(faces);
       } else {
-        this.assignFaceNumbers(faces, type);
+        this.assignStandardNumbers(faces, type);
       }
 
       faces.forEach((face) => {

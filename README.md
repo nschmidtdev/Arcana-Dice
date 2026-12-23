@@ -25,7 +25,7 @@ Ein eigenständiges, offline lauffähiges 3D-Würfel-PoC im Browser: keine Insta
 ### Highlights
 
 - **Echte Physik statt vorberechneter Ergebnisse:** Jeder Würfel ist ein Starrkörper mit Tisch- und Bandkontakten, Tumble, Abprallern und Settle auf der obersten Fläche.
-- **W4, W6, W8, W10, W12, W20 und W100:** Der W100 ist ein eigener angenäherter 100-Flächen-Konvexkörper (52 Ecken, 100 Dreiecksflächen, 1–100).
+- **W4, W6, W8, W10, W12, W20 und W100:** Der W100 ist ein eigener angenäherter 100-Flächen-Konvexkörper (52 Ecken, 100 Dreiecksflächen, 1–100). Die übrigen Würfel tragen die klassische Zahlenanordnung: Gegenflächen summieren sich auf N+1, D20 mit 20 umgeben von 2/14/8 (gerade Hemisphäre), D12 mit 1 umgeben von 4-6-5-10-2, D10 mit geraden/ungeraden Zahlen an gegenüberliegenden Polen, D8 mit ausgewogenen Ecksummen und rechtshändiger D6.
 - **Greifen, ziehen, kreisen, loslassen:** Der Würfel dreht sich sofort in der Hand, Kreisen lädt den Spin auf (HUD ×1.0 bis ×3.2) und der Schwung geht beim Abwurf in den Flug über.
 - **Aufladbare Bande:** Je härter der Aufprall, desto stärker der Abprall – harte Treffer können schneller zurückkommen, als sie ankamen. Aufgeladene Bandentreffer laden die Bande für den nächsten Abpraller weiter auf.
 - **Custom-Pool bis 10 Würfel:** Frei mischbar, mit Hitbox-Kollisionen untereinander. „Alle auf einmal werfen“ oder den **ganzen Pool** auf der leeren Matte greifen: Die Würfel werden so nah wie möglich zu einem kompakten Haufen zusammengeführt, kreisen gemeinsam und fliegen zusammen los.
