@@ -1,8 +1,8 @@
 /*
- * Arcana Dice Tray – 3D dice cup: visible interior particles, manual drag
- * shaking, automatic shake and pour animation, hold markers.
- * The interior is a lightweight sphere-in-cone simulation (CupInterior), not a
- * full rigid-body simulation.
+ * Arcana Dice Tray – 3D dice cup: opaque cup with visible interior particles,
+ * manual drag shaking, automatic shake and pour animation, plus an outside
+ * "Ablage" bench for held dice. The interior is a lightweight sphere-in-cone
+ * simulation (CupInterior), not a full rigid-body simulation.
  */
 (function (global) {
   'use strict';
@@ -13,6 +13,7 @@
   const { TAU, clamp, easeOutCubic, randFloat, reducedMotion } = Rules;
 
   const CupInterior = Arcana.CupInterior;
+  const CupBench = Arcana.CupBench;
   const CUP_HEIGHT = 1.04;
   const CUP_RADIUS_TOP = 0.72;
   const CUP_RADIUS_BOTTOM = 0.54;
@@ -64,7 +65,11 @@
       this._wobbleQ = new THREE.Quaternion();
       this._lastRattleAt = 0;
 
+      this.benchTransitions = new Map();
+      this._benchLayout = null;
+
       if (!CupInterior) throw new Error('CupInterior ist nicht geladen.');
+      if (!CupBench) throw new Error('CupBench ist nicht geladen.');
       this.interior = new CupInterior({
         topR: CUP_INNER_TOP,
         bottomR: CUP_INNER_BOTTOM,
@@ -77,6 +82,7 @@
       });
 
       this.initMeshes();
+      this.initBench();
       this.layout();
       this.resetPose();
     }
@@ -88,17 +94,24 @@
       this.group.name = 'arcana-cup';
       scene.add(this.group);
 
+      // Opaque exterior: dice are only visible through the open top.
       this.bodyMat = new THREE.MeshPhysicalMaterial({
         color: 0x4a1929,
-        roughness: 0.4,
+        roughness: 0.42,
         metalness: 0.22,
-        clearcoat: 0.45,
+        clearcoat: 0.4,
         clearcoatRoughness: 0.3,
         envMapIntensity: 1.0,
-        transparent: true,
-        opacity: 0.56,
-        depthWrite: false,
-        side: THREE.DoubleSide
+        transparent: false,
+        opacity: 1,
+        depthWrite: true,
+        side: THREE.FrontSide
+      });
+      this.innerMat = new THREE.MeshStandardMaterial({
+        color: 0x2b0d16,
+        roughness: 0.72,
+        metalness: 0.08,
+        side: THREE.BackSide
       });
       this.bottomMat = new THREE.MeshStandardMaterial({
         color: 0x24101a,
@@ -124,10 +137,23 @@
         this.bodyMat
       );
       body.castShadow = true;
-      body.receiveShadow = false;
-      body.renderOrder = 4;
+      body.receiveShadow = true;
       this.group.add(body);
       this.body = body;
+
+      const liner = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+          CUP_RADIUS_TOP - 0.016,
+          CUP_RADIUS_BOTTOM - 0.016,
+          CUP_HEIGHT - 0.02,
+          48,
+          1,
+          true
+        ),
+        this.innerMat
+      );
+      liner.position.y = -0.004;
+      this.group.add(liner);
 
       const bottom = new THREE.Mesh(
         new THREE.CylinderGeometry(CUP_RADIUS_BOTTOM, CUP_RADIUS_BOTTOM, 0.05, 44),
@@ -186,21 +212,59 @@
       handleGrip.scale.setScalar(1.08);
       this.group.add(handleGrip);
 
-      this.hitMeshes = [body, bottom, rim, handle];
+      this.hitMeshes = [body, rim, handle];
+      // No mat rings anymore; held dice live on the outside bench.
+      this.syncHeldRings = () => {};
+    }
 
-      this.heldGroup = new THREE.Group();
-      this.heldGroup.name = 'arcana-cup-held';
-      scene.add(this.heldGroup);
-      this.heldRingGeo = new THREE.RingGeometry(1.12, 1.32, 56);
-      this.heldRingMat = new THREE.MeshBasicMaterial({
-        color: 0xffd486,
-        transparent: true,
-        opacity: 0.78,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false
+    initBench() {
+      const scene = this.stage.scene;
+      this.benchGroup = new THREE.Group();
+      this.benchGroup.name = 'arcana-cup-bench';
+      scene.add(this.benchGroup);
+      this.benchMat = new THREE.MeshStandardMaterial({
+        color: 0x2a111a,
+        roughness: 0.74,
+        metalness: 0.16
       });
-      this.heldRings = [];
+      this.benchPad = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.benchMat);
+      this.benchPad.receiveShadow = true;
+      this.benchGroup.add(this.benchPad);
+      this.benchTrim = [];
+      for (let i = 0; i < 4; i++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.trimMat);
+        bar.receiveShadow = true;
+        this.benchGroup.add(bar);
+        this.benchTrim.push(bar);
+      }
+    }
+
+    _updateBenchVisual() {
+      if (!this.benchGroup) return;
+      const bounds = this.stage.bounds;
+      const left = CupBench.left(bounds);
+      const right = CupBench.right(bounds);
+      const width = right - left;
+      const padZMin = -bounds.z + 0.06;
+      const padZMax = bounds.z - 0.06;
+      const depth = Math.max(0.2, padZMax - padZMin);
+      const topY = CupBench.SURFACE_Y;
+      const cx = (left + right) / 2;
+      this.benchPad.position.set(cx, topY - 0.03, 0);
+      this.benchPad.scale.set(width, 0.06, depth);
+      const t = 0.022;
+      const bars = [
+        { x: left + t / 2, z: 0, sx: t, sz: depth + t },
+        { x: right - t / 2, z: 0, sx: t, sz: depth + t },
+        { x: cx, z: padZMin + t / 2, sx: width, sz: t },
+        { x: cx, z: padZMax - t / 2, sx: width, sz: t }
+      ];
+      bars.forEach((b, i) => {
+        const bar = this.benchTrim[i];
+        bar.position.set(b.x, topY + 0.004, b.z);
+        bar.scale.set(b.sx, 0.018, b.sz);
+      });
+      this.benchGroup.visible = this.stage.uiMode === 'cup';
     }
 
     layout() {
@@ -211,11 +275,43 @@
       if (this.dir.lengthSq() < 1e-6) this.dir.set(1, 0, 1);
       this.dir.normalize();
       this._basePosePos.set(this.basePos.x, this.cupBaseY, this.basePos.z);
+      this._updateBenchVisual();
+      this._relayoutBenchDice();
       if (this.phase === 'idle') this.resetPose();
+    }
+
+    _relayoutBenchDice() {
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice || !pool.poolDice.length) return;
+      const held = [];
+      pool.poolDice.forEach((d, i) => { if (d.cupHeld) held.push(i); });
+      const layout = CupBench.layout(this.stage.bounds, held.length);
+      this._benchLayout = layout;
+      held.forEach((idx, k) => {
+        const d = pool.poolDice[idx];
+        if (!d || !d.inBench) return;
+        const target = this._benchTargetFor(d, layout.positions[k], layout);
+        if (!target) return;
+        const tr = this.benchTransitions.get(idx);
+        if (tr && (tr.kind === 'toBench' || tr.kind === 'slide')) {
+          tr.toPos.copy(target.pos);
+          tr.toQuat.copy(target.quat);
+          tr.toScale = target.scale;
+        } else if (!tr) {
+          d.mesh.position.copy(target.pos);
+          d.mesh.quaternion.copy(target.quat);
+          d.mesh.scale.setScalar(target.scale);
+          if (d.physics) {
+            d.physics.body.p.copy(target.pos);
+            d.physics.body.q.copy(target.quat);
+          }
+        }
+      });
     }
 
     setVisible(visible) {
       this.group.visible = !!visible;
+      if (this.benchGroup) this.benchGroup.visible = !!visible;
       if (!visible) {
         this.cancel();
       } else {
@@ -228,16 +324,19 @@
       this.pendingIndices = [];
       this.dragActive = false;
       this.poured = false;
+      this.benchTransitions.clear();
       if (this.interior) this.interior.clear();
       const pool = this.stage.pool;
       if (pool && pool.poolDice) {
         pool.poolDice.forEach((d) => {
           d.inCup = false;
+          d.inBench = false;
           d.settleAnim = null;
           d.mesh.visible = true;
           d.mesh.scale.setScalar(1);
         });
       }
+      this._updateBenchVisual();
       this.resetPose();
     }
 
@@ -246,6 +345,7 @@
       this.group.position.copy(this._basePosePos);
       this.group.quaternion.copy(this._identityQ);
       this.group.visible = this.stage.uiMode === 'cup';
+      if (this.benchGroup) this.benchGroup.visible = this.stage.uiMode === 'cup';
     }
 
     isAnimating() {
@@ -270,52 +370,168 @@
       return Math.hypot(clientX - sx, clientY - sy) <= hitR;
     }
 
-    setHeldFlags(held) {
+    _benchTargetFor(d, slot, layout) {
+      if (!slot) return null;
+      const scale = CupBench.scaleFor(d.hitR || d.R * 0.8, layout, 0.62);
+      const restH = Number.isFinite(d.benchRestHeight)
+        ? d.benchRestHeight
+        : Math.max(d.inradius, d.R * 0.5);
+      const y = CupBench.SURFACE_Y + restH * scale;
+      const quat = d.benchQuat ? d.benchQuat.clone() : d.mesh.quaternion.clone();
+      return {
+        pos: new THREE.Vector3(slot.x, y, slot.z),
+        quat,
+        scale
+      };
+    }
+
+    _cupReturnTarget(d, idx) {
+      const pool = this.stage.pool;
+      const n = pool && pool.poolDice ? pool.poolDice.length : 1;
+      const def = this.spawnInteriorDef(idx, d, idx, Math.max(1, n));
+      if (!d.cupSpinQ) d.cupSpinQ = new THREE.Quaternion();
+      d.cupSpinQ.setFromEuler(new THREE.Euler(
+        (randFloat() - 0.5) * 1.4,
+        randFloat() * TAU,
+        (randFloat() - 0.5) * 1.4
+      ));
+      const localWorld = new THREE.Vector3(def.x, CUP_FLOOR_LOCAL_Y + def.y, def.z)
+        .add(this._basePosePos);
+      return {
+        pos: localWorld,
+        quat: d.cupSpinQ.clone(),
+        scale: INTERIOR_DIE_SCALE,
+        localDef: def
+      };
+    }
+
+    _makeTransition(kind, d, now, target, localDef) {
+      const duration = reducedMotion
+        ? 130
+        : kind === 'toBench' ? 300 : kind === 'slide' ? 220 : 340;
+      return {
+        kind,
+        start: now,
+        duration,
+        fromPos: d.mesh.position.clone(),
+        fromQuat: d.mesh.quaternion.clone(),
+        fromScale: d.mesh.scale.x || 1,
+        toPos: target.pos.clone(),
+        toQuat: target.quat.clone(),
+        toScale: target.scale,
+        localDef: localDef || null
+      };
+    }
+
+    setHeldFlags(held, options) {
       const pool = this.stage.pool;
       if (!pool || !pool.poolDice) return;
+      const opts = options && typeof options === 'object' ? options : {};
+      if (opts.instant) {
+        this.benchTransitions.clear();
+        pool.poolDice.forEach((d, i) => {
+          d.cupHeld = !!(held && held[i]);
+        });
+        return;
+      }
+      const now = performance.now();
+      const heldIndices = [];
       pool.poolDice.forEach((d, i) => {
         d.cupHeld = !!(held && held[i]);
+        if (d.cupHeld) heldIndices.push(i);
       });
-      this.syncHeldRings();
-    }
+      const bounds = this.stage.bounds;
+      const layout = CupBench.layout(bounds, heldIndices.length);
+      this._benchLayout = layout;
+      const slotByIndex = new Map();
+      heldIndices.forEach((idx, k) => { slotByIndex.set(idx, layout.positions[k]); });
 
-    ensureHeldRings() {
-      const pool = this.stage.pool;
-      const count = pool && pool.poolDice ? pool.poolDice.length : 0;
-      while (this.heldRings.length > count) {
-        const ring = this.heldRings.pop();
-        this.heldGroup.remove(ring);
-      }
-      while (this.heldRings.length < count) {
-        const ring = new THREE.Mesh(this.heldRingGeo, this.heldRingMat);
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.028;
-        ring.renderOrder = 1;
-        ring.visible = false;
-        this.heldGroup.add(ring);
-        this.heldRings.push(ring);
-      }
-    }
-
-    syncHeldRings() {
-      this.ensureHeldRings();
-      const pool = this.stage.pool;
-      const visible = this.stage.uiMode === 'cup';
-      if (!pool || !pool.poolDice) return;
-      for (let i = 0; i < this.heldRings.length; i++) {
-        const ring = this.heldRings[i];
-        const d = pool.poolDice[i];
-        const show = visible && !!d && !!d.cupHeld && !d.inCup && d.mesh.visible !== false;
-        ring.visible = show;
-        if (show) {
-          ring.position.set(d.mesh.position.x, 0.028, d.mesh.position.z);
-          ring.scale.setScalar(d.R);
+      pool.poolDice.forEach((d, i) => {
+        const shouldHold = d.cupHeld;
+        const existing = this.benchTransitions.get(i);
+        if (shouldHold) {
+          const slot = slotByIndex.get(i);
+          if (d.inCup) {
+            this.interior.remove(i);
+            d.inCup = false;
+          }
+          if (!d.inBench) {
+            d.benchRestHeight = Math.max(d.inradius, d.inCup ? d.inradius : d.mesh.position.y);
+            d.benchQuat = d.mesh.quaternion.clone();
+            d.inBench = true;
+            d.settleAnim = null;
+            if (d.physics && d.physics.isActive()) {
+              d.physics.holdAt(d.physics.body.p, d.physics.body.q);
+            }
+            const target = this._benchTargetFor(d, slot, layout);
+            if (target) this.benchTransitions.set(i, this._makeTransition('toBench', d, now, target));
+          } else {
+            const target = this._benchTargetFor(d, slot, layout);
+            if (!target) return;
+            if (existing && existing.kind === 'fromBench') {
+              this.benchTransitions.set(i, this._makeTransition('toBench', d, now, target));
+            } else if (existing && (existing.kind === 'toBench' || existing.kind === 'slide')) {
+              existing.toPos.copy(target.pos);
+              existing.toQuat.copy(target.quat);
+              existing.toScale = target.scale;
+            } else if (d.mesh.position.distanceToSquared(target.pos) > 1e-4) {
+              this.benchTransitions.set(i, this._makeTransition('slide', d, now, target));
+            } else {
+              d.mesh.position.copy(target.pos);
+              d.mesh.quaternion.copy(target.quat);
+              d.mesh.scale.setScalar(target.scale);
+            }
+          }
+        } else if (d.inBench) {
+          if (existing && existing.kind === 'fromBench') return;
+          const target = this._cupReturnTarget(d, i);
+          d.mesh.visible = true;
+          this.benchTransitions.set(i, this._makeTransition('fromBench', d, now, target, target.localDef));
         }
-      }
-      if (reducedMotion) {
-        this.heldRingMat.opacity = 0.72;
-      } else {
-        this.heldRingMat.opacity = 0.64 + 0.14 * Math.sin(performance.now() * 0.004);
+      });
+    }
+
+    _updateBenchTransitions(frameNow) {
+      if (!this.benchTransitions.size) return;
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return;
+      for (const [idx, tr] of Array.from(this.benchTransitions.entries())) {
+        const d = pool.poolDice[idx];
+        if (!d) {
+          this.benchTransitions.delete(idx);
+          continue;
+        }
+        const t = clamp((frameNow - tr.start) / Math.max(1, tr.duration), 0, 1);
+        const e = easeOutCubic(t);
+        d.mesh.position.lerpVectors(tr.fromPos, tr.toPos, e);
+        d.mesh.quaternion.copy(tr.fromQuat).slerp(tr.toQuat, e);
+        d.mesh.scale.setScalar(tr.fromScale + (tr.toScale - tr.fromScale) * e);
+        d.mesh.visible = true;
+        if (d.physics) {
+          d.physics.body.p.copy(d.mesh.position);
+          d.physics.body.q.copy(d.mesh.quaternion);
+        }
+        if (t >= 1) {
+          d.mesh.position.copy(tr.toPos);
+          d.mesh.quaternion.copy(tr.toQuat);
+          d.mesh.scale.setScalar(tr.toScale);
+          this.benchTransitions.delete(idx);
+          if (tr.kind === 'fromBench') {
+            d.inBench = false;
+            d.inCup = true;
+            d.settleAnim = null;
+            if (d.physics && d.physics.isActive()) {
+              d.physics.holdAt(d.physics.body.p, d.physics.body.q);
+            }
+            if (tr.localDef) {
+              this.interior.remove(idx);
+              this.interior.add(tr.localDef);
+            }
+          } else {
+            d.inBench = true;
+            d.inCup = false;
+          }
+        }
       }
     }
 
@@ -354,6 +570,8 @@
       indices.forEach((idx, k) => {
         const d = pool.poolDice[idx];
         if (!d) return;
+        this.benchTransitions.delete(idx);
+        d.inBench = false;
         const r = this.interiorRadiusForDie(d);
         const old = keepExisting ? prev[idx] : null;
         if (old) {
@@ -376,6 +594,7 @@
         const inside = indices.indexOf(i) !== -1;
         if (inside) {
           d.inCup = true;
+          d.inBench = false;
           d.settleAnim = null;
           if (d.physics && d.physics.isActive()) d.physics.holdAt(d.physics.body.p, d.physics.body.q);
           d.mesh.visible = true;
@@ -435,16 +654,19 @@
       this.phase = 'idle';
       this.dragActive = false;
       this.poured = false;
+      this.benchTransitions.clear();
       if (!pool || !pool.poolDice) {
         this.resetPose();
         return;
       }
       this.resetPose();
-      const indices = pool.poolDice.map((_, i) => i);
+      const indices = [];
       const defs = [];
       const n = pool.poolDice.length;
       pool.poolDice.forEach((d, i) => {
+        indices.push(i);
         d.inCup = true;
+        d.inBench = false;
         d.settleAnim = null;
         d.mesh.visible = true;
         d.mesh.scale.setScalar(INTERIOR_DIE_SCALE);
@@ -459,27 +681,52 @@
       });
       this.interior.reset(defs);
       this._syncInteriorMeshes(0);
-      this.syncHeldRings();
     }
 
     placeOnMat() {
       this.phase = 'idle';
       this.dragActive = false;
       this.poured = false;
+      this.benchTransitions.clear();
       this.interior.clear();
       const pool = this.stage.pool;
       if (pool && pool.poolDice) {
-        pool.poolDice.forEach((d) => {
+        const heldIndices = [];
+        pool.poolDice.forEach((d, i) => {
           d.inCup = false;
+          d.inBench = false;
           d.settleAnim = null;
           d.mesh.visible = true;
-          d.mesh.scale.setScalar(1);
-          d.mesh.position.copy(d.physics.body.p);
-          d.mesh.quaternion.copy(d.physics.body.q);
+          if (d.cupHeld) heldIndices.push(i);
+        });
+        const layout = CupBench.layout(this.stage.bounds, heldIndices.length);
+        this._benchLayout = layout;
+        const slotByIndex = new Map();
+        heldIndices.forEach((idx, k) => { slotByIndex.set(idx, layout.positions[k]); });
+        pool.poolDice.forEach((d, i) => {
+          if (d.cupHeld) {
+            const slot = slotByIndex.get(i);
+            if (!Number.isFinite(d.benchRestHeight)) d.benchRestHeight = Math.max(d.inradius, d.mesh.position.y);
+            if (!d.benchQuat) d.benchQuat = d.mesh.quaternion.clone();
+            const target = this._benchTargetFor(d, slot, layout);
+            if (target) {
+              d.inBench = true;
+              d.mesh.position.copy(target.pos);
+              d.mesh.quaternion.copy(target.quat);
+              d.mesh.scale.setScalar(target.scale);
+              if (d.physics) {
+                d.physics.body.p.copy(target.pos);
+                d.physics.body.q.copy(target.quat);
+              }
+            }
+          } else {
+            d.mesh.scale.setScalar(1);
+            d.mesh.position.copy(d.physics.body.p);
+            d.mesh.quaternion.copy(d.physics.body.q);
+          }
         });
       }
       this.resetPose();
-      this.syncHeldRings();
     }
 
     startShake(indices) {
@@ -516,7 +763,6 @@
       this.shakeDuration = reducedMotion ? 280 : 680;
       this.pourDuration = reducedMotion ? 220 : 500;
       this.returnDuration = reducedMotion ? 180 : 420;
-      this.syncHeldRings();
       return true;
     }
 
@@ -561,7 +807,6 @@
       this.poured = false;
       this.pourDuration = reducedMotion ? 220 : 500;
       this.returnDuration = reducedMotion ? 180 : 420;
-      this.syncHeldRings();
       return true;
     }
 
@@ -670,6 +915,7 @@
         );
         if (w.length() > MAX_SPIN) w.setLength(MAX_SPIN);
         d.inCup = false;
+        d.inBench = false;
         d.settleAnim = null;
         d.mesh.scale.setScalar(1);
         d.mesh.visible = true;
@@ -735,23 +981,80 @@
       }
     }
 
+    resolveMatDiceObstacle() {
+      if (this.stage.uiMode !== 'cup' || this.phase !== 'idle') return;
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return;
+      const stage = this.stage;
+      const bx = this.basePos.x;
+      const bz = this.basePos.z;
+      for (const d of pool.poolDice) {
+        if (d.inCup || d.inBench) continue;
+        const body = d.physics.body;
+        const dx = body.p.x - bx;
+        const dz = body.p.z - bz;
+        const dist = Math.hypot(dx, dz);
+        const R = CUP_RADIUS_BOTTOM + Math.max(0.3, (d.hitR || d.R * 0.78) * 0.92);
+        if (dist >= R - 1e-4) continue;
+        let nx;
+        let nz;
+        if (dist > 1e-5) {
+          nx = dx / dist;
+          nz = dz / dist;
+        } else {
+          nx = 1;
+          nz = 0;
+        }
+        const limX = Math.max(0.2, stage.bounds.x - d.R * 0.72);
+        const limZ = Math.max(0.2, stage.bounds.z - d.R * 0.72);
+        let tx = clamp(bx + nx * R, -limX, limX);
+        let tz = clamp(bz + nz * R, -limZ, limZ);
+        if (Math.hypot(tx - bx, tz - bz) < R - 1e-4) {
+          const candX = bx + (nx >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, R * R - (tz - bz) * (tz - bz)));
+          if (Math.abs(candX) <= limX) {
+            tx = candX;
+          } else {
+            const candZ = bz + (nz >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, R * R - (tx - bx) * (tx - bx)));
+            if (Math.abs(candZ) <= limZ) tz = candZ;
+          }
+        }
+        if (Math.hypot(tx - bx, tz - bz) < R - 1e-4) {
+          const cl = Math.hypot(bx, bz) || 1;
+          tx = clamp(bx - (bx / cl) * R, -limX, limX);
+          tz = clamp(bz - (bz / cl) * R, -limZ, limZ);
+        }
+        body.p.x = tx;
+        body.p.z = tz;
+        const rx = tx - bx;
+        const rz = tz - bz;
+        const rl = Math.hypot(rx, rz) || 1;
+        const ox = rx / rl;
+        const oz = rz / rl;
+        const vn = body.v.x * ox + body.v.z * oz;
+        if (vn < 0) {
+          body.v.x -= 1.45 * vn * ox;
+          body.v.z -= 1.45 * vn * oz;
+        }
+        d.settleAnim = null;
+        d.mesh.position.x = tx;
+        d.mesh.position.z = tz;
+      }
+    }
+
     update(dt, frameNow, elapsed) {
       const visible = this.stage.uiMode === 'cup';
       if (this.group.visible !== visible) this.group.visible = visible;
-      if (!visible) {
-        this.syncHeldRings();
-        return;
-      }
+      if (this.benchGroup && this.benchGroup.visible !== visible) this.benchGroup.visible = visible;
+      if (!visible) return;
+      this._updateBenchTransitions(frameNow);
       if (this.phase === 'idle') {
         this.group.position.copy(this._basePosePos);
         this.group.quaternion.copy(this._identityQ);
         if (this.interior.particles.length) this._syncInteriorMeshes(0);
-        this.syncHeldRings();
         return;
       }
       if (this.phase === 'drag') {
         this.updateDrag(dt, frameNow, elapsed);
-        this.syncHeldRings();
         return;
       }
       if (this.phase === 'shake') {
@@ -783,7 +1086,6 @@
         if (frameNow - this.shakeStart >= this.shakeDuration) {
           this.beginPourAfterShake(frameNow);
         }
-        this.syncHeldRings();
         return;
       }
       if (this.phase === 'pour') {
@@ -808,7 +1110,6 @@
           this.phase = 'return';
           this.returnStartAt = frameNow;
         }
-        this.syncHeldRings();
         return;
       }
       if (this.phase === 'return') {
@@ -820,7 +1121,6 @@
           this.phase = 'idle';
           this.resetPose();
         }
-        this.syncHeldRings();
         return;
       }
       void dt;
@@ -835,8 +1135,19 @@
         x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
         y: rect.top + (-v.y * 0.5 + 0.5) * rect.height
       };
+      const dice = pool && pool.poolDice ? pool.poolDice.map((d) => ({
+        index: d.index,
+        type: d.type,
+        inCup: !!d.inCup,
+        inBench: !!d.inBench,
+        held: !!d.cupHeld,
+        position: d.mesh.position.toArray(),
+        scale: d.mesh.scale.x,
+        value: d.physics && d.physics.body ? undefined : undefined
+      })) : [];
       return {
         visible: this.group.visible,
+        benchVisible: !!(this.benchGroup && this.benchGroup.visible),
         phase: this.phase,
         pendingIndices: this.pendingIndices.slice(),
         position: this.group.position.toArray(),
@@ -844,6 +1155,10 @@
         screen,
         heldCount: pool && pool.poolDice ? pool.poolDice.filter((d) => d.cupHeld).length : 0,
         inCup: pool && pool.poolDice ? pool.poolDice.filter((d) => d.inCup).length : 0,
+        inBench: pool && pool.poolDice ? pool.poolDice.filter((d) => d.inBench).length : 0,
+        benchTransitions: this.benchTransitions.size,
+        bench: this._benchLayout,
+        dice,
         interior: this.interior.getParticles(),
         interiorSettled: this.interior.isSettled()
       };

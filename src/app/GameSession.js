@@ -89,9 +89,9 @@
       this.store.state.cup.rolls = this.cup.rolls;
     }
 
-    syncCupHeldToThree() {
+    syncCupHeldToThree(options) {
       if (this.three && this.store.state.uiMode === 'cup') {
-        this.three.setCupHeld(this.getCupHeld());
+        this.three.setCupHeld(this.getCupHeld(), options);
       }
     }
 
@@ -769,7 +769,7 @@
       this.cup.newTurn();
       this.cupPendingIndices = null;
       if (state.uiMode === 'cup') {
-        this.syncCupHeldToThree();
+        this.syncCupHeldToThree({ instant: true });
         if (this.three) this.three.resetCupDiceToCup();
         this.mainView.setCupResultIdle();
         this.mainView.applyModeUI('idle');

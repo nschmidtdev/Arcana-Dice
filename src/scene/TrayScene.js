@@ -448,11 +448,31 @@
       // inside a small iframe viewport.
       const compact = EMBED;
       const aspect = this.camera.aspect;
-      const Hc = Math.max(compact ? 2.12 : 2.55, (compact ? 1.9 : 2.25) / aspect);
+      const baseHc = Math.max(compact ? 2.12 : 2.55, (compact ? 1.9 : 2.25) / aspect);
+      const Bench = Arcana.CupBench;
+      let Hc = baseHc;
+      let Wx;
+      let centerX = 0;
+      if (this.uiMode === 'cup' && Bench) {
+        // Reserve a side strip to the right of the tray wall so the bench for
+        // held dice is always visible; zoom out slightly when the viewport is
+        // narrow instead of making the playfield too small for the cup.
+        const reserve = Bench.GAP + Bench.WIDTH;
+        const margin = compact ? 0.08 : 0.12;
+        const desiredWx = compact ? 1.75 : 1.95;
+        const neededHalfW = desiredWx + WALL_T + reserve / 2 + margin;
+        if (Hc * aspect < neededHalfW) Hc = neededHalfW / aspect;
+        const halfW0 = Hc * aspect;
+        Wx = Math.max(desiredWx, (2 * halfW0 - 2 * margin - 2 * WALL_T - reserve) / 2);
+        const leftEdge = -(Wx + WALL_T);
+        const rightEdge = Wx + WALL_T + reserve;
+        centerX = (leftEdge + rightEdge) / 2;
+      } else {
+        Wx = Math.max(compact ? 2.2 : 1.78, (Hc * aspect) - WALL_T - 0.10);
+      }
       const halfW = Hc * aspect;
-      const Wx = Math.max(compact ? 2.2 : 1.78, halfW - WALL_T - 0.10);
       const Wz = Math.max(compact ? 1.8 : 1.9, (Hc - EDGE_MARGIN - WALL_H * SIN_T) / COS_T - WALL_T);
-      return { Hc, halfW, Wx, Wz };
+      return { Hc, halfW, Wx, Wz, centerX };
     }
 
     handleImpact(strength, kind) {
@@ -549,6 +569,7 @@
       this.groupRingMesh.visible = false;
       this.groupRingMaterial.opacity = 0;
       this.dom.canvas.style.cursor = 'default';
+      this.layout();
       if (next === 'single') {
         this.pool.poolGroup.visible = false;
         this.die.visible = true;
@@ -562,7 +583,7 @@
         if (this.cup) {
           if (next === 'cup') {
             this.cup.setVisible(true);
-            this.cup.setHeldFlags(held || null);
+            this.cup.setHeldFlags(held || null, { instant: true });
             if (options && options.inCup) this.cup.placeAllInCup();
             else this.cup.placeOnMat();
           } else {
@@ -584,9 +605,10 @@
       const halfW = fit.halfW;
       const Wx = fit.Wx;
       const Wz = fit.Wz;
+      const centerX = fit.centerX || 0;
 
-      this.camera.left = -halfW;
-      this.camera.right = halfW;
+      this.camera.left = centerX - halfW;
+      this.camera.right = centerX + halfW;
       this.camera.top = Hc + FRAME_LIFT;
       this.camera.bottom = -Hc + FRAME_LIFT;
       this.camera.updateProjectionMatrix();
@@ -722,6 +744,7 @@
       } else if (this.uiMode === 'cup') {
         if (this.cup) this.cup.update(dt, frameNow, elapsed);
         this.pool.update(dt, frameNow, elapsed);
+        if (this.cup) this.cup.resolveMatDiceObstacle();
       } else if (this.settleAnim) {
         this.ringMesh.visible = false;
         if (this.aimGroup.visible) {
@@ -835,8 +858,8 @@
       if (this.cup && this.uiMode === 'cup') this.cup.placeAllInCup();
     }
 
-    setCupHeld(held) {
-      if (this.cup) this.cup.setHeldFlags(held);
+    setCupHeld(held, options) {
+      if (this.cup) this.cup.setHeldFlags(held, options);
     }
 
     getCupDebug() {

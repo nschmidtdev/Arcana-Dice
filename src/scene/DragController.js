@@ -183,7 +183,10 @@
         proj.copy(d.mesh.position).project(stage.camera);
         const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
         const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
-        const hitRadius = Math.max(32, d.R * 1.16 * pxPerWorld);
+        const meshScale = d.mesh && d.mesh.scale ? d.mesh.scale.x || 1 : 1;
+        const hitRadius = d.inBench
+          ? Math.max(22, d.R * meshScale * 1.3 * pxPerWorld)
+          : Math.max(32, d.R * 1.16 * pxPerWorld);
         const dist = Math.hypot(clientX - sx, clientY - sy);
         if (dist <= hitRadius && dist < bestDist) {
           bestDist = dist;

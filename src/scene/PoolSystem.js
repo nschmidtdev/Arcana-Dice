@@ -118,7 +118,7 @@
 
     resolvePeers(self) {
       if (!this.poolRollActive || this.poolHardStop) return;
-      if (self.cupHeld || self.inCup) return;
+      if (self.cupHeld || self.inCup || self.inBench) return;
       const stage = this.stage;
       const MAX_LAUNCH_SPEED = stage.consts.MAX_LAUNCH_SPEED;
       const MAX_SPIN = stage.consts.MAX_SPIN;
@@ -126,7 +126,7 @@
       for (let j = 0; j < this.poolDice.length; j++) {
         if (j === self.index) continue;
         const peer = this.poolDice[j];
-        if (peer.cupHeld || peer.inCup) continue;
+        if (peer.cupHeld || peer.inCup || peer.inBench) continue;
         const peerActive = peer.physics.isActive();
         // If both bodies are awake, the lower index resolves the pair during
         // its substep. A sleeping/settling peer is handled by the awake die.
@@ -244,7 +244,8 @@
         settleAnim: null,
         hits: 0,
         cupHeld: !!cupHeld,
-        inCup: false
+        inCup: false,
+        inBench: false
       };
       d.physics = new DieBody({
         vertices: assetD.vertices,
@@ -405,6 +406,7 @@
             active: d.physics.isActive(),
             settling: !!d.settleAnim,
             inCup: !!d.inCup,
+            inBench: !!d.inBench,
             hits: d.hits
           };
         })
@@ -477,7 +479,7 @@
       const drag = stage.drag ? stage.drag.drag : null;
       this.poolDice.forEach((d) => {
         d.physics.setBounds(stage.bounds.x, stage.bounds.z);
-        if (d.inCup) return;
+        if (d.inCup || d.inBench) return;
         const limX = Math.max(0.2, stage.bounds.x - d.R * 0.72);
         const limZ = Math.max(0.2, stage.bounds.z - d.R * 0.72);
         if (drag && drag.active && drag.kind === 'pool' && drag.dieIndex === d.index) {
@@ -499,7 +501,7 @@
       const dom = stage.dom;
       // Custom pool: run every die, animate settle snaps, wait for all to rest.
       for (const d of this.poolDice) {
-        if (d.inCup) continue;
+        if (d.inCup || d.inBench) continue;
         if (d.settleAnim) {
           const a = d.settleAnim;
           const tt = clamp((frameNow - a.start) / a.duration, 0, 1);

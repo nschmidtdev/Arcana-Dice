@@ -305,7 +305,7 @@
         if (d.value === 1) chip.classList.add('is-one');
         if (d.held) {
           chip.classList.add('is-held');
-          chip.title = 'Gehalten – wird beim nächsten Schütteln nicht geworfen';
+          chip.title = 'Auf der Ablage – wird beim nächsten Schütteln nicht geworfen';
         } else if (entry.mode === 'cup') {
           chip.title = 'Wird beim nächsten Schütteln neu geworfen';
         }
@@ -381,7 +381,7 @@
       }
       let info;
       if (cs.lastResult) {
-        info = `${cs.poolExpr || 'Pool'} · Summe ${cs.lastResult.sum}${held ? ` · ${held} gehalten` : ''}`;
+        info = `${cs.poolExpr || 'Pool'} · Summe ${cs.lastResult.sum}${held ? ` · ${held} auf Ablage` : ''}`;
       } else {
         info = `${cs.poolExpr || 'Pool'} · ${cs.dice.length} Würfel im Becher · Becher ziehen oder schütteln.`;
       }
@@ -401,7 +401,7 @@
       dom.resultTitle.textContent = 'Becher bereit';
       dom.resultSub.textContent = cs && cs.rollsLeft <= 0
         ? 'Keine Würfe mehr – starte einen neuen Zug.'
-        : 'Becher ziehen oder schütteln – Klick auf einen Würfel hält ihn fest.';
+        : 'Becher ziehen oder schütteln – Klick auf einen Würfel legt ihn auf die Ablage.';
       dom.poolResults.hidden = true;
       dom.poolResults.innerHTML = '';
       this.fillMeter(Math.min(max, 20));
@@ -503,7 +503,7 @@
       if (cup) {
         dom.stageHintText.textContent = mode === 'flying'
           ? 'Becher schüttelt …'
-          : cupNoRolls ? 'Neuer Zug nötig' : 'Becher ziehen · Klick hält fest';
+          : cupNoRolls ? 'Neuer Zug nötig' : 'Becher ziehen · Klick legt ab';
       } else if (custom) {
         dom.stageHintText.textContent = mode === 'dragging'
           ? 'Loslassen zum Schleudern'

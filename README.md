@@ -29,7 +29,7 @@ Ein eigenständiges, offline lauffähiges 3D-Würfel-PoC im Browser: keine Insta
 - **Greifen, ziehen, kreisen, loslassen:** Der Würfel dreht sich sofort in der Hand, Kreisen lädt den Spin auf (HUD ×1.0 bis ×3.2) und der Schwung geht beim Abwurf in den Flug über.
 - **Aufladbare Bande:** Je härter der Aufprall, desto stärker der Abprall – harte Treffer können schneller zurückkommen, als sie ankamen. Aufgeladene Bandentreffer laden die Bande für den nächsten Abpraller weiter auf.
 - **Custom-Pool bis 10 Würfel:** Frei mischbar, mit Hitbox-Kollisionen untereinander. „Alle auf einmal werfen“ oder den **ganzen Pool** auf der leeren Matte greifen: Die Würfel werden so nah wie möglich zu einem kompakten Haufen zusammengeführt, kreisen gemeinsam und fliegen zusammen los.
-- **Becher-/Kniffel-Modus (`mode=cup`):** Würfel im 3D-Becher sichtbar schütteln – automatisch per Button/API oder mit Maus/Touch greifen und hin- und herbewegen (kleine Becher-Innenphysik mit Abprallen/Dämpfung), danach auskippen und auf der Matte landen lassen. Einzelne Würfel per Klick halten (goldener Ring) oder wieder freigeben, mit begrenzter Wurfanzahl pro Zug (`rolls`, Standard 3), `newTurn()` und erweitertem Ergebnis inklusive `dice`/`values`/`held`. Bestehende Modi bleiben unverändert.
+- **Becher-/Kniffel-Modus (`mode=cup`):** Würfel im 3D-Becher sichtbar schütteln – automatisch per Button/API oder mit Maus/Touch greifen und hin- und herbewegen (kleine Becher-Innenphysik mit Abprallen/Dämpfung), danach auskippen und auf der Matte landen lassen. Einzelne Würfel per Klick **auf eine Ablage außerhalb der Spielfläche weglegen** (bis 10 Würfel, auch im Embed sichtbar) oder per erneutem Klick wieder in den Becher holen; begrenzte Wurfanzahl pro Zug (`rolls`, Standard 3), `newTurn()` und erweitertes Ergebnis inklusive `dice`/`values`/`held`. Der Becher ist außen opak (dunkel/burgunder + Gold), die Würfel sind nur durch die offene Öffnung sichtbar. Bestehende Modi bleiben unverändert.
 - **Einbettbares Widget:** Kompakter Modus (`?embed=1`) mit eigenem Würfeln-Knopf, Bonus, Ziel/DC, optionalem „Nochmal“, Bild-Export und JS-/`postMessage`-API.
 - **Bild-Export:** Nur die Würfel, transparent, scharf und komprimiert als WebP (optional PNG) – z. B. für Chat, Discord oder Uploads.
 - **Läuft offline per `file://`:** Three.js r160 ist lokal eingebunden, keine externen Requests, keine Abhängigkeiten zur Laufzeit.
@@ -252,6 +252,7 @@ arcana-dice/
 ├─ src/                      OOP-Klassen als klassische Scripts (kein Build, file://-fähig)
 │  ├─ core/
 │  │  ├─ Rules.js            Würfel-Konstanten, Notation, Checks, Verdicts
+│  │  ├─ CupBench.js        Ablage-Layout außerhalb der Spielfläche (bis 10 Würfel)
 │  │  ├─ CupInterior.js      Leichtgewichtige Becher-Innenphysik (Kegel, Gravitation, Abprallen, Dämpfung)
 │  │  ├─ CupState.js         DOM-freie Becher-/Kniffel-Zustandslogik (rolls, Halten, Ergebnis)
 │  │  ├─ AppState.js         Zustand, Statistik, LocalStorage
@@ -263,7 +264,7 @@ arcana-dice/
 │  ├─ scene/
 │  │  ├─ TrayScene.js        Renderer, Kamera, Licht, Tray, Loop
 │  │  ├─ PoolSystem.js       Custom-Pool, Hitboxen, Cluster, Deadline
-│  │  ├─ CupSystem.js        Becher-Mesh, Schüttel-/Auskipp-Animation, Halte-Ringe
+│  │  ├─ CupSystem.js        Opaker Becher, Innenwürfel, Schüttel-/Auskipp-Animation, Ablage-Animation
 │  │  ├─ DragController.js   Greifen/Ziehen/Kreisen/Werfen (Einzel, Pool, Gruppe) + Cup-Klick
 │  │  ├─ MatTexture.js       Prozedurale Filz-/Ring-Textur
 │  │  └─ ResultExporter.js   Transparenter Bild-Export (WebP/PNG)
