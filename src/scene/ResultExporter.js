@@ -19,7 +19,7 @@
 
     getExportDice() {
       const stage = this.stage;
-      if (stage.uiMode === 'custom') {
+      if (stage.uiMode === 'custom' || stage.uiMode === 'cup') {
         return stage.pool.poolDice.map((d) => ({ asset: d.asset, q: d.physics.body.q.clone() }));
       }
       return [{ asset: stage.asset, q: stage.physics.body.q.clone() }];

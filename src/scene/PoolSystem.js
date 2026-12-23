@@ -38,11 +38,19 @@
       this._pcMid = new THREE.Vector3();
     }
 
-    poolHomePositions(n, maxR) {
+    poolHomePositions(n, maxR, area) {
       const bounds = this.stage.bounds;
       if (!n) return [];
-      const availX = Math.max(0.15, bounds.x - maxR * 0.92 - 0.10);
-      const availZ = Math.max(0.15, bounds.z - maxR * 0.92 - 0.10);
+      const minX = area && Number.isFinite(area.minX) ? area.minX : -bounds.x;
+      const maxX = area && Number.isFinite(area.maxX) ? area.maxX : bounds.x;
+      const minZ = area && Number.isFinite(area.minZ) ? area.minZ : -bounds.z;
+      const maxZ = area && Number.isFinite(area.maxZ) ? area.maxZ : bounds.z;
+      const centerX = (minX + maxX) / 2;
+      const centerZ = (minZ + maxZ) / 2;
+      const halfX = Math.max(0.15, (maxX - minX) / 2);
+      const halfZ = Math.max(0.15, (maxZ - minZ) / 2);
+      const availX = Math.max(0.15, halfX - maxR * 0.92 - 0.10);
+      const availZ = Math.max(0.15, halfZ - maxR * 0.92 - 0.10);
       let best = null;
       for (let cols = 1; cols <= n; cols++) {
         const rows = Math.ceil(n / cols);
@@ -63,7 +71,7 @@
         const c = i % cols;
         const inRow = Math.min(cols, n - r * cols);
         const usedX = (inRow - 1) * sx;
-        out.push(new THREE.Vector3(-usedX / 2 + c * sx, 0, -usedZ / 2 + r * sz));
+        out.push(new THREE.Vector3(centerX - usedX / 2 + c * sx, 0, centerZ - usedZ / 2 + r * sz));
       }
       return out;
     }
@@ -110,6 +118,7 @@
 
     resolvePeers(self) {
       if (!this.poolRollActive || this.poolHardStop) return;
+      if (self.cupHeld || self.inCup) return;
       const stage = this.stage;
       const MAX_LAUNCH_SPEED = stage.consts.MAX_LAUNCH_SPEED;
       const MAX_SPIN = stage.consts.MAX_SPIN;
@@ -117,6 +126,7 @@
       for (let j = 0; j < this.poolDice.length; j++) {
         if (j === self.index) continue;
         const peer = this.poolDice[j];
+        if (peer.cupHeld || peer.inCup) continue;
         const peerActive = peer.physics.isActive();
         // If both bodies are awake, the lower index resolves the pair during
         // its substep. A sleeping/settling peer is handled by the awake die.
@@ -212,7 +222,7 @@
       }
     }
 
-    createDie(type, index, homePos, value) {
+    createDie(type, index, homePos, value, cupHeld) {
       const stage = this.stage;
       const assetD = stage.catalog.assets[type];
       const mesh = new THREE.Mesh(assetD.geometry, stage.makePoolDieMaterial(assetD));
@@ -232,7 +242,9 @@
         anchors: assetD.anchors,
         physics: null,
         settleAnim: null,
-        hits: 0
+        hits: 0,
+        cupHeld: !!cupHeld,
+        inCup: false
       };
       d.physics = new DieBody({
         vertices: assetD.vertices,
@@ -253,15 +265,24 @@
       return d;
     }
 
-    sync(counts, values) {
+    sync(counts, values, held) {
       this.clear();
       const types = Rules.poolTypes(counts);
-      const homes = this.poolHomePositions(types.length, 0.72);
+      const bounds = this.stage.bounds;
+      const cupMode = this.stage.uiMode === 'cup';
+      const cupArea = cupMode ? {
+        minX: -bounds.x + 1.22,
+        maxX: bounds.x - 0.10,
+        minZ: -bounds.z + 0.22,
+        maxZ: bounds.z - 0.22
+      } : null;
+      const homes = this.poolHomePositions(types.length, 0.72, cupArea);
       types.forEach((type, i) => {
         const raw = values && values[i] != null ? values[i] : Rules.DICE[type].start;
-        this.poolDice.push(this.createDie(type, i, homes[i], raw));
+        const isHeld = !!(held && held[i]);
+        this.poolDice.push(this.createDie(type, i, homes[i], raw, isHeld));
       });
-      this.poolGroup.visible = this.stage.uiMode === 'custom';
+      this.poolGroup.visible = this.stage.uiMode === 'custom' || this.stage.uiMode === 'cup';
       this.poolRollActive = false;
       this.poolHoverIndex = -1;
     }
@@ -383,6 +404,7 @@
             screen: this.dieScreen(d),
             active: d.physics.isActive(),
             settling: !!d.settleAnim,
+            inCup: !!d.inCup,
             hits: d.hits
           };
         })
@@ -455,6 +477,7 @@
       const drag = stage.drag ? stage.drag.drag : null;
       this.poolDice.forEach((d) => {
         d.physics.setBounds(stage.bounds.x, stage.bounds.z);
+        if (d.inCup) return;
         const limX = Math.max(0.2, stage.bounds.x - d.R * 0.72);
         const limZ = Math.max(0.2, stage.bounds.z - d.R * 0.72);
         if (drag && drag.active && drag.kind === 'pool' && drag.dieIndex === d.index) {
@@ -476,6 +499,7 @@
       const dom = stage.dom;
       // Custom pool: run every die, animate settle snaps, wait for all to rest.
       for (const d of this.poolDice) {
+        if (d.inCup) continue;
         if (d.settleAnim) {
           const a = d.settleAnim;
           const tt = clamp((frameNow - a.start) / a.duration, 0, 1);

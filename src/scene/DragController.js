@@ -18,6 +18,7 @@
       this.dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       this.hitPoint = new THREE.Vector3();
       this.hoveringDie = false;
+      this.cupDrag = null;
       this.lastSpinPct = -1;
       this.lastSpinTenths = -1;
       this._dragSpinAxis = new THREE.Vector3();
@@ -108,6 +109,57 @@
       const pxPerWorld = rect.width / (stage.camera.right - stage.camera.left);
       const hitRadius = Math.max(34, stage.R * 1.22 * pxPerWorld);
       return Math.hypot(clientX - sx, clientY - sy) <= hitRadius;
+    }
+
+    pointerHitsCup(clientX, clientY) {
+      const stage = this.stage;
+      const cup = stage.cup;
+      if (!cup || !cup.hitTest) return false;
+      this.setRay(clientX, clientY);
+      return cup.hitTest(this.raycaster, clientX, clientY, stage.camera, stage.dom.canvas);
+    }
+
+    beginCupDrag(event) {
+      const stage = this.stage;
+      if (this.cupDrag && this.cupDrag.active) return false;
+      if (this.drag.active) return false;
+      const cup = stage.cup;
+      if (!cup) return false;
+      if (!stage.hooks || typeof stage.hooks.onCupDragStart !== 'function') return false;
+      const planeY = cup.group.position.y;
+      if (!this.pointerOnPlane(event.clientX, event.clientY, planeY, this.hitPoint)) return false;
+      const hitX = this.hitPoint.x;
+      const hitZ = this.hitPoint.z;
+      if (!stage.hooks.onCupDragStart()) return false;
+      if (cup.phase !== 'drag') {
+        if (cup.releaseManualShake) cup.releaseManualShake();
+        return false;
+      }
+      this.cupDrag = {
+        active: true,
+        pointerId: event.pointerId,
+        planeY,
+        offsetX: cup.group.position.x - hitX,
+        offsetZ: cup.group.position.z - hitZ
+      };
+      try { stage.dom.canvas.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+      stage.dom.canvas.style.cursor = 'grabbing';
+      return true;
+    }
+
+    endCupDrag() {
+      const cd = this.cupDrag;
+      if (!cd || !cd.active) return;
+      const stage = this.stage;
+      cd.active = false;
+      this.cupDrag = null;
+      try { stage.dom.canvas.releasePointerCapture(cd.pointerId); } catch (_) { /* ignore */ }
+      stage.dom.canvas.style.cursor = 'default';
+      if (stage.cup && stage.cup.releaseManualShake) stage.cup.releaseManualShake();
+    }
+
+    cupDragActive() {
+      return !!(this.cupDrag && this.cupDrag.active);
     }
 
     pickPoolDie(clientX, clientY) {
@@ -502,6 +554,11 @@
     }
 
     releaseDrag(event) {
+      if (this.cupDrag && this.cupDrag.active) {
+        if (event && event.pointerId !== undefined && event.pointerId !== this.cupDrag.pointerId) return;
+        this.endCupDrag();
+        return;
+      }
       if (!this.drag.active) return;
       if (event && event.pointerId !== undefined && event.pointerId !== this.drag.pointerId) return;
       const stage = this.stage;
@@ -596,6 +653,21 @@
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       if (this.drag.active) return;
       if (stage.isRerollLocked()) return;
+      if (stage.uiMode === 'cup') {
+        if (stage.cup && this.pointerHitsCup(event.clientX, event.clientY)) {
+          if (this.beginCupDrag(event)) event.preventDefault();
+          return;
+        }
+        if (stage.cup && stage.cup.isAnimating && stage.cup.isAnimating()) return;
+        const cupDie = this.pickPoolDie(event.clientX, event.clientY);
+        if (cupDie) {
+          event.preventDefault();
+          if (stage.hooks && typeof stage.hooks.onCupDieClick === 'function') {
+            stage.hooks.onCupDieClick(cupDie.index);
+          }
+        }
+        return;
+      }
       if (stage.uiMode === 'custom') {
         if (this.grabPoolDie(event)) event.preventDefault();
         else if (this.startPoolGroupGrab(event)) event.preventDefault();
@@ -609,6 +681,15 @@
       const drag = this.drag;
       const pool = stage.pool;
       const dom = stage.dom;
+      if (this.cupDrag && this.cupDrag.active) {
+        if (event.pointerId !== this.cupDrag.pointerId) return;
+        event.preventDefault();
+        if (!this.pointerOnPlane(event.clientX, event.clientY, this.cupDrag.planeY, this.hitPoint)) return;
+        const tx = this.hitPoint.x + this.cupDrag.offsetX;
+        const tz = this.hitPoint.z + this.cupDrag.offsetZ;
+        if (stage.cup) stage.cup.setDragTarget(tx, tz);
+        return;
+      }
       if (drag.active) {
         if (event.pointerId !== drag.pointerId) return;
         event.preventDefault();
@@ -637,6 +718,21 @@
         return;
       }
       const locked = stage.isRerollLocked();
+      if (stage.uiMode === 'cup') {
+        const animating = stage.cup && stage.cup.isAnimating && stage.cup.isAnimating();
+        const canAct = !locked && !animating;
+        if (stage.cup && canAct && this.pointerHitsCup(event.clientX, event.clientY)) {
+          pool.poolHoverIndex = -1;
+          this.hoveringDie = false;
+          dom.canvas.style.cursor = 'grab';
+          return;
+        }
+        const d = canAct ? this.pickPoolDie(event.clientX, event.clientY) : null;
+        pool.poolHoverIndex = d ? d.index : -1;
+        this.hoveringDie = !!d;
+        dom.canvas.style.cursor = d ? 'pointer' : 'default';
+        return;
+      }
       if (stage.uiMode === 'custom') {
         const d = !locked && !pool.poolRollActive ? this.pickPoolDie(event.clientX, event.clientY) : null;
         pool.poolHoverIndex = d ? d.index : -1;

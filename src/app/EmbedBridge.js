@@ -45,7 +45,13 @@
 
       const rawMode = (URL_PARAMS.get('mode') || '').toLowerCase();
       const explicitMode = rawMode === 'custom' || rawMode === 'pool' ? 'custom'
-        : rawMode === 'single' || rawMode === 'solo' ? 'single' : null;
+        : rawMode === 'single' || rawMode === 'solo' ? 'single'
+          : rawMode === 'cup' || rawMode === 'becher' ? 'cup' : null;
+
+      if (URL_PARAMS.has('rolls') && Arcana.CupState) {
+        const parsedRolls = Arcana.CupState.validateRolls(URL_PARAMS.get('rolls'));
+        if (parsedRolls !== null) state.cup.rolls = parsedRolls;
+      }
 
       const hasPoolParam = URL_PARAMS.has('pool');
       const hasDiceParam = URL_PARAMS.has('dice');
@@ -53,8 +59,12 @@
       const specParsed = specRaw !== null ? parsePoolSpec(specRaw) : null;
       let derivedDie = null;
       if (specParsed) {
-        state.custom.pool = specParsed;
-        store.resetCustomResults();
+        if (explicitMode === 'cup') {
+          if (store.poolSize(specParsed) > 0) state.cup.pool = specParsed;
+        } else {
+          state.custom.pool = specParsed;
+          store.resetCustomResults();
+        }
         const specTypes = store.poolTypes(specParsed);
         if (specTypes.length === 1) derivedDie = specTypes[0];
       }
@@ -112,6 +122,11 @@
         setDie: (type) => session.setDieFromApi(type),
         addDie: (type) => session.apiAddDie(type),
         removeDie: (type) => session.removePoolDie(type),
+        setCup: (options) => session.apiSetCup(options),
+        toggleHold: (index) => session.apiToggleHold(index),
+        setHeld: (spec) => session.apiSetHeld(spec),
+        newTurn: () => session.apiNewTurn(),
+        getCupState: () => session.getCupState(),
         setCheck: (patch) => session.setCheckConfig(patch),
         setReroll: (raw) => session.setRerollSetting(raw),
         setExportButton: (enabled) => session.setExportButtonSetting(enabled),
@@ -140,6 +155,11 @@
         setPool: (pool) => session.apiSetPool(pool),
         addDie: (type) => session.apiAddDie(type),
         removeDie: (type) => session.removePoolDie(type),
+        setCup: (options) => session.apiSetCup(options),
+        toggleHold: (index) => session.apiToggleHold(index),
+        setHeld: (spec) => session.apiSetHeld(spec),
+        newTurn: () => session.apiNewTurn(),
+        getCupState: () => session.getCupState(),
         setCheck: (patch) => session.setCheckConfig(patch),
         setReroll: (raw) => session.setRerollSetting(raw),
         setExportButton: (enabled) => session.setExportButtonSetting(enabled),
@@ -193,6 +213,25 @@
           break;
         case 'arcana:set-mode':
           if (!session.apiSetMode(data.mode)) this.emitError('Modus konnte nicht gewechselt werden.', event.source);
+          break;
+        case 'arcana:set-cup': {
+          const opts = {};
+          if ('dice' in data) opts.dice = data.dice;
+          else if ('pool' in data) opts.dice = data.pool;
+          if ('rolls' in data) opts.rolls = data.rolls;
+          if (!session.apiSetCup(opts)) this.emitError('Becher-Konfiguration konnte nicht gesetzt werden.', event.source);
+          break;
+        }
+        case 'arcana:hold': {
+          let ok = false;
+          if (Array.isArray(data.held)) ok = session.apiSetHeld(data.held);
+          else if (Array.isArray(data.indices)) ok = session.apiSetHeld(data.indices);
+          else if ('index' in data) ok = session.apiToggleHold(data.index);
+          if (!ok) this.emitError('Halten konnte nicht geändert werden.', event.source);
+          break;
+        }
+        case 'arcana:new-turn':
+          if (!session.apiNewTurn()) this.emitError('Neuer Zug konnte nicht gestartet werden.', event.source);
           break;
         case 'arcana:set-die':
           if (!session.setDieFromApi(data.die)) this.emitError('Würfel konnte nicht gewechselt werden.', event.source);
@@ -260,12 +299,14 @@
         this.bus.emitEvent('ready', {
           version: api.version,
           mode: state.uiMode,
-          poolExpr: state.uiMode === 'custom' ? store.poolExprFromCounts() : '',
+          poolExpr: state.uiMode === 'custom' ? store.poolExprFromCounts()
+            : state.uiMode === 'cup' ? store.poolExprFromCounts(state.cup.pool) : '',
           die: state.dieType,
           check: Object.assign({}, store.checkConfig),
           reroll: store.rollUi.reroll,
           exportButton: store.rollUi.exportButton,
-          formula: session.widget.formulaText()
+          formula: session.widget.formulaText(),
+          cup: session.getCupState()
         });
         const auto = URL_PARAMS.get('autoroll') === '1' || URL_PARAMS.get('autostart') === '1';
         if (auto) global.setTimeout(() => { api.roll().catch(() => {}); }, 60);

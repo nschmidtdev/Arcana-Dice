@@ -68,6 +68,7 @@
       if (pexpr) url.searchParams.set('pool', pexpr);
     }
     if (options.die) url.searchParams.set('die', options.die);
+    if (options.rolls != null && options.rolls !== '') url.searchParams.set('rolls', String(options.rolls));
     if (options.bonus != null) {
       var bonus = Array.isArray(options.bonus) ? options.bonus.join('+') : String(options.bonus).trim();
       if (bonus !== '') url.searchParams.set('bonus', bonus);
@@ -226,6 +227,20 @@
       setPool: function (pool) {
         send({ type: 'arcana:set-pool', pool: typeof pool === 'string' ? pool.trim() : poolToExpr(pool) });
       },
+      setCup: function (options) {
+        var msg = { type: 'arcana:set-cup' };
+        if (typeof options === 'string') {
+          msg.dice = options.trim();
+        } else if (options && typeof options === 'object') {
+          var spec = 'dice' in options ? options.dice : ('pool' in options ? options.pool : undefined);
+          if (spec !== undefined) msg.dice = typeof spec === 'string' ? spec.trim() : poolToExpr(spec);
+          if ('rolls' in options) msg.rolls = options.rolls;
+        }
+        send(msg);
+      },
+      toggleHold: function (index) { send({ type: 'arcana:hold', index: index }); },
+      setHeld: function (held) { send({ type: 'arcana:hold', held: held }); },
+      newTurn: function () { send({ type: 'arcana:new-turn' }); },
       setCheck: sendCheck,
       setBonus: function (bonus) { send({ type: 'arcana:set-check', bonus: bonus }); },
       setTarget: function (target) { send({ type: 'arcana:set-check', target: target }); },

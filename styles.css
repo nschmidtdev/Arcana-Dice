@@ -281,6 +281,67 @@ button { font: inherit; }
 .pool-panel[hidden] { display: none; }
 .pool-panel.is-limit { animation: poolLimit 0.38s ease both; }
 
+/* ---------- Cup / Kniffel mode ---------- */
+.cup-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.052), rgba(255, 255, 255, 0.014) 52%, rgba(232, 185, 114, 0.055));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 18px 44px rgba(0, 0, 0, 0.16);
+}
+.cup-panel[hidden] { display: none; }
+.cup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cup-head .eyebrow { margin: 0; font-size: 9.5px; letter-spacing: 0.19em; }
+.cup-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cup-rolls {
+  color: var(--gold-hi);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cup-new-turn {
+  appearance: none;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 231, 190, 0.5);
+  background: linear-gradient(180deg, #ffe1a7 0%, #ecb76a 58%, #d08e47 100%);
+  color: #26160a;
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cup-new-turn[hidden] { display: none; }
+.cup-new-turn:hover:not(:disabled) { filter: brightness(1.05); }
+.cup-new-turn:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.cup-info {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.app[data-ui-mode="cup"] .stats,
+.app[data-ui-mode="cup"] .history { display: none; }
+
 .pool-head {
   display: flex;
   align-items: baseline;
@@ -677,6 +738,12 @@ h1 em {
   color: var(--red);
 }
 .pool-result.is-one b { color: var(--red); }
+.pool-result.is-held {
+  border-color: rgba(255, 220, 160, 0.62);
+  background: linear-gradient(180deg, rgba(255, 216, 154, 0.2), rgba(232, 185, 114, 0.08));
+  box-shadow: 0 0 12px rgba(232, 185, 114, 0.34), inset 0 0 0 1px rgba(255, 222, 170, 0.24);
+}
+.pool-result.is-held b { color: var(--gold-hi); text-shadow: 0 0 10px rgba(255, 203, 118, 0.4); }
 .pool-result.is-new { animation: chipIn 0.34s var(--ease-out) both; }
 
 /* ---------- Buttons ---------- */

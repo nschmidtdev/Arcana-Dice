@@ -1,6 +1,6 @@
 # Arcana Dice Mechanic – Einbindung in andere Seiten
 
-Der Würfeltisch ist eine eigenständige, offline laufende Seite (`index.html` + `styles.css` + modulare Klassen unter `src/` + `three.min.js`). Für andere Seiten gibt es einen **kompakten Würfel-Widget-Modus** (`?embed=1`): kleines iframe, eigener Würfeln-Knopf, konfigurierbare Würfel, Bonus und Ziel (DC/SG) – und die volle 3D-Wurfmechanik inklusive Custom-Pool mit Hitbox-Kollisionen.
+Der Würfeltisch ist eine eigenständige, offline laufende Seite (`index.html` + `styles.css` + modulare Klassen unter `src/` + `three.min.js`). Für andere Seiten gibt es einen **kompakten Würfel-Widget-Modus** (`?embed=1`): kleines iframe, eigener Würfeln-Knopf, konfigurierbare Würfel, Bonus und Ziel (DC/SG) – und die volle 3D-Wurfmechanik inklusive Custom-Pool mit Hitbox-Kollisionen sowie **Becher-/Kniffel-Modus** (`mode: 'cup'`).
 
 Zwei Wege:
 
@@ -46,7 +46,8 @@ Das Widget bringt seinen eigenen **Würfeln**-Knopf mit (in der kompakten Leiste
 | `src` | Pfad zu `index.html` (Standard: relativ zu `dice-embed.js`) |
 | `dice` | Würfelvorgabe: `'d20'`, `'2d6'`, `'3d6'`, `'1d20+1d4'`, Array `['d6','d6','d20']` oder Objekt `{ d6: 3 }`. Ein einzelner Würfel startet im Einzelmodus, mehrere Würfel als Custom-Pool. |
 | `pool` | Alias für `dice` (z. B. `'3d6'`). |
-| `mode` | optional erzwingen: `'single'` oder `'custom'` (z. B. `mode: 'custom', dice: '1d20'` für einen Pool aus einem W20). |
+| `mode` | optional erzwingen: `'single'`, `'custom'` oder `'cup'` (z. B. `mode: 'custom', dice: '1d20'` für einen Pool aus einem W20; `mode: 'cup', dice: '5d6', rolls: 3` für den Becher). |
+| `rolls` | Nur Cup-Modus: erlaubte Würfe/Schüttelvorgänge pro Zug, ganze Zahl `1`–`10` (Standard `3`). |
 | `die` | Einzelwürfel direkt: `'d4'` … `'d100'`. |
 | `bonus` | Flacher Bonus, der auf die Augensumme addiert wird: Zahl (auch negativ), additive Zeichenkette (`'3+2'`, `'+5'`, `'-1+2'`) oder Array (`[3, 2]`). |
 | `target` / `dc` | Zielwert (DC/SG). Ist er gesetzt, liefert das Ergebnis `success: true/false` und das Widget zeigt **Erfolg** / **Fehlschlag**. |
@@ -67,9 +68,14 @@ Rückgabewert:
 {
   iframe, el, isReady(),
   roll(ziel?),          // ohne Argument: aktueller Wurf; 'd20' = Einzelwurf; '2d6' = Pool; Objekt { dice, bonus, target, label } möglich
-  setMode(mode),        // 'single' | 'custom'
+  setMode(mode),        // 'single' | 'custom' | 'cup'
   setDie(die),          // 'd20', 'd100', …
   setPool(pool),        // '2d6', ['d6','d6'], { d6: 2 }
+  setCup({ dice?, rolls? }), // Becher konfigurieren und in den Cup-Modus wechseln
+  toggleHold(index),    // Würfel halten / wieder freigeben (nur Cup, nach einem Wurf)
+  setHeld(indices|bools),     // Haltezustand als Indizes oder Boolean-Array setzen
+  newTurn(),            // neuer Cup-Zug: rollsLeft = rolls, Halten aufgehoben, kein Wurf
+  getCupState(),        // aktueller Cup-Zustand (rolls, rollsLeft, rollNumber, dice, held)
   addDie(die), removeDie(die),
   setCheck({ bonus, target, label }),   // Ziel/Bonus/Titel ändern (target: null entfernt das Ziel)
   setBonus(bonus), setTarget(target), setLabel(label),
@@ -109,7 +115,8 @@ tray.roll(); // optional – oder den eingebauten Knopf im Widget nutzen
 | `dice=…` | `d20`, `2d6`, `3d6`, `1d20+1d4`, `d6+d6+d20` … | Würfelvorgabe. **Ein** einzelner Würfel → Einzelmodus; mehrere → Custom-Pool. |
 | `pool=…` | wie `dice` | Alias für `dice`. Mit explizitem `mode=custom` auch für einen einzelnen Würfel als Pool. |
 | `die=d20` | `d4` … `d100` | Einzelwürfel direkt. |
-| `mode=single\|custom` | optional | Erzwingt den Modus. Ohne `mode` entscheidet die Würfelanzahl. |
+| `mode=single\|custom\|cup` | optional | Erzwingt den Modus. Ohne `mode` entscheidet die Würfelanzahl. `mode=cup` startet den Becher-/Kniffel-Modus. |
+| `rolls=3` | `1`–`10` | Erlaubte Würfe pro Cup-Zug (Standard `3`; ungültige Werte werden ignoriert). |
 | `bonus=5` | Zahl oder additive Summe (`3+2`, `-1`) | Wird auf die Augensumme addiert. Mehrfaches `bonus=` wird summiert. |
 | `target=15` / `dc=15` | Zahl | Zielwert (DC/SG) für Erfolg/Fehlschlag. |
 | `label=Angriff` | Text (max. 48 Zeichen) | Titel im Widget. |
@@ -126,6 +133,7 @@ index.html?embed=1&dice=1d20&bonus=5&target=15&label=Angriff
 index.html?embed=1&dice=2d6&bonus=3&label=Schaden
 index.html?embed=1&dice=3d6&bonus=2&target=12&label=Marvel-Pool
 index.html?embed=1&die=d100&bonus=10&target=55&label=Probe
+index.html?embed=1&mode=cup&dice=5d6&rolls=3&label=Kniffel
 ```
 
 **Hinweis:** `3×W6` wird ebenfalls akzeptiert. Maximal 10 Würfel. Einzelwürfel-Spezifikationen (`dice=1d20` bzw. `die=d20`) ohne `mode=custom` laufen im Einzelmodus; die Ergebnisliste `dice[]` ist nach Würfelart sortiert (`d4` → `d100`). In direkten URLs `+` am besten als `%2B` schreiben (`dice=1d20%2B1d4`); unkodierte `+` werden ebenfalls als Addition erkannt.
@@ -144,8 +152,11 @@ Nachrichten an den iframe (`iframe.contentWindow.postMessage(msg, '*')`):
 | Knopf nach Wurf | `{ type: 'arcana:set-reroll', reroll: 'label' \| 'Nochmal' \| false }` |
 | Export-Knopf ein/aus | `{ type: 'arcana:set-export', enabled: false }` |
 | Ergebnisbild exportieren | `{ type: 'arcana:export-image', options: { format: 'webp', size: 512, quality: 0.86, download: false, filename: 'wurf.webp' } }` |
-| Modus wechseln | `{ type: 'arcana:set-mode', mode: 'custom' \| 'single' }` |
-| Pool setzen | `{ type: 'arcana:set-pool', pool: '3d6' }` (auch Objekt `{ d6: 3 }`) |
+| Modus wechseln | `{ type: 'arcana:set-mode', mode: 'custom' \| 'single' \| 'cup' }` |
+| Becher konfigurieren | `{ type: 'arcana:set-cup', dice: '5d6', rolls: 3 }` (`dice` optional, `rolls` optional; `pool` als Alias möglich) |
+| Würfel halten/freigeben | `{ type: 'arcana:hold', index: 2 }` oder `{ type: 'arcana:hold', held: [true, false, true, false, false] }` bzw. Indizes `[0, 2]` |
+| Neuer Cup-Zug | `{ type: 'arcana:new-turn' }` |
+| Pool setzen | `{ type: 'arcana:set-pool', pool: '3d6' }` (auch Objekt `{ d6: 3 }`; im Cup-Modus setzt das den Becher-Pool zurück) |
 | Einzelwürfel wählen | `{ type: 'arcana:set-die', die: 'd20' }` |
 | Pool bearbeiten | `{ type: 'arcana:add-die', die: 'd6' }`, `{ type: 'arcana:remove-die', die: 'd6' }` |
 | Zurücksetzen | `{ type: 'arcana:clear' }` |
@@ -200,7 +211,12 @@ Nachrichten vom iframe an das Elternfenster (`event.data.source === 'arcana-dice
 | `success` | `true`/`false`, wenn `target` gesetzt ist, sonst `null` (`total >= target`) |
 | `natural20` / `natural1` | nur bei genau einem W20: Augenzahl 20 bzw. 1 |
 | `value` | nur Einzelmodus: Augenzahl des Würfels (ohne Bonus) |
-| `dice` | alle Einzelwürfel `{ type, label, value, max }` |
+| `dice` | alle Einzelwürfel `{ type, label, value, max }`; im Cup-Modus zusätzlich `held: true/false` |
+| `mode` | `'single'`, `'custom'` oder `'cup'` |
+| `sum` | Cup-Modus: Augensumme (identisch zu `raw` ohne Bonus) |
+| `values` | Cup-Modus: Werte in Würfelreihenfolge |
+| `held` | Cup-Modus: Boolean-Array je Würfel |
+| `rolls` / `rollsLeft` / `rollNumber` | Cup-Modus: erlaubte Würfe, verbleibende Würfe, laufende Wurfnummer im Zug |
 
 `event.source === iframe.contentWindow` prüfen, dann funktioniert das auch von `file://` oder zwischen verschiedenen Ursprüngen.
 
@@ -249,7 +265,7 @@ ArcanaDice.setCheck({ bonus: 3, target: null, label: 'Schaden' });
 const dmg = await ArcanaDice.roll();          // { raw, bonus, total, dice: [...] }
 ```
 
-Weitere Methoden: `setMode`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `setExportButton`, `exportImage`, `addDie`, `removeDie`, `clear`, `setSound`, `getState`, `on(name, fn)`, `off(name, fn)`. Events: `ready`, `start`, `result`, `state`, `image`, `error` – jeweils auch als DOM-Event `arcana:result` / `arcana:image` usw. auf `window`.
+Weitere Methoden: `setMode`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `setExportButton`, `exportImage`, `addDie`, `removeDie`, `setCup`, `toggleHold`, `setHeld`, `newTurn`, `getCupState`, `clear`, `setSound`, `getState`, `on(name, fn)`, `off(name, fn)`. Events: `ready`, `start`, `result`, `state`, `image`, `error` – jeweils auch als DOM-Event `arcana:result` / `arcana:image` usw. auf `window`.
 
 `ArcanaDice.roll(...)` lehnt ab, solange noch ein Wurf läuft (`busy`). Reihenfolge: `start` → (nach Physik-Settle) → `result`.
 
@@ -257,7 +273,82 @@ Weitere Methoden: `setMode`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `
 
 ---
 
-## 5. Custom-Pool & Physik
+## 5. Becher-/Kniffel-Modus (`mode: 'cup'`)
+
+Ein additiver Modus neben `single` und `custom`: Die Würfel werden im sichtbaren, dunkel-burgunder/goldenen 3D-Becher geschüttelt, anschließend ausgekippt und landen mit der bestehenden `DieBody`-/`PoolSystem`-Physik auf der Matte. Gehaltene Würfel bleiben liegen (goldener Ring) und werden beim nächsten Schütteln nicht neu geworfen. Der Becher kann per Maus/Touch gegriffen und hin- und herbewegt werden; die echten Würfel-Meshes fliegen dabei sichtbar im offenen, halbtransparenten Becher (leichte MVP-Innenphysik in `src/core/CupInterior.js`: Kegelgrenzen, Gravitation, Wand-/Bodenabprall, Dämpfung – kein voller Starrkörper). Nach dem Loslassen bzw. Ende der Bewegung wird automatisch ausgekippt.
+
+**Schnellstart (Embed):**
+
+```html
+<div id="dice"></div>
+<script src="arcana-dice/dice-embed.js"></script>
+<script>
+  const cup = ArcanaDiceEmbed.mount('#dice', {
+    mode: 'cup',
+    dice: '5d6',          // Pool-Spec: '5d6', '3d6+2d8', ['d6','d6'], { d6: 5 }
+    rolls: 3,             // erlaubte Würfe pro Zug: 1..10 (Standard 3)
+    label: 'Kniffel',
+    width: '360px',
+    height: '300px',
+    onResult: (r) => {
+      // r = { mode:'cup', raw, sum, bonus, total, target, success,
+      //       dice:[{ type, label, value, max, held }], values, held,
+      //       rolls, rollsLeft, rollNumber, ... }
+      console.log(r.values, r.held, r.rollsLeft, r.dice);
+    }
+  });
+
+  // Host-steuerung (z. B. Kniffel-Spielerzug):
+  // cup.setCup({ dice: '5d6', rolls: 3 });  // Konfiguration setzen, wechselt in den Cup-Modus
+  // cup.toggleHold(1);                      // Würfel 1 halten / wieder freigeben
+  // cup.setHeld([0, 2]);                    // oder Indizes / Boolean-Array setzen
+  // cup.roll();                             // schütteln; hält gehaltene Würfel fest
+  // cup.newTurn();                          // rollsLeft = rolls, Halten aufheben, kein Wurf
+</script>
+```
+
+**Direkte URL:**
+
+```text
+index.html?embed=1&mode=cup&dice=5d6&rolls=3
+index.html?mode=cup&pool=3d6%2B2d8&rolls=4&autoroll=1
+```
+
+**Ablauf & Verhalten:**
+
+- **Becher schütteln per Drag:** Im Cup-Modus den Becher mit Maus/Touch anfassen und hin- und herbewegen. Der Becher folgt dem Zeiger, die echten Würfel-Meshes fliegen sichtbar im offenen, halbtransparenten Becher (MVP-Innenphysik: Kegelgrenzen, Gravitation, Wand-/Bodenabprall, Dämpfung, `src/core/CupInterior.js`). Loslassen (oder Ende der Bewegung) beendet das Schütteln und kippt die Würfel automatisch auf die Matte; die Intensität folgt der Drag-Geschwindigkeit, der Becher kehrt danach an seinen Platz zurück. Die Becher-Hitfläche ist separat und kollidiert nicht mit dem bestehenden Würfel-Drag in Single/Custom.
+- **Initial & `newTurn()`:** Die Würfel liegen sichtbar **im Becher**, nicht als Startwerte auf der Matte. Erst nach dem Schütteln/Auskippen stehen Werte auf der Matte; nach einem Wurf zeigt die Statuszeile Summe/verbleibende Würfe, und der Becher steht wieder als Aufnahme bereit.
+- `roll()` / Schütteln wirft nur **nicht gehaltene** Würfel neu (`held=false`); gehaltene behalten Typ und Wert. `rollsLeft` sinkt um 1, `rollNumber` steigt um 1. Bei `rollsLeft === 0` wird sauber abgelehnt (Promise rejected; Button deaktiviert mit Hinweis „Neuer Zug nötig“).
+- `toggleHold(index)` / `setHeld(indices|bools)` sind nach einem Wurf und nur im Leerlauf erlaubt (während Schüttel-/Wurf-Animation gesperrt). Klick/Tap auf einen Würfel im 3D-Tray toggelt ebenfalls das Halten.
+- `newTurn()` setzt `rollsLeft = rolls`, `rollNumber = 0`, hebt alle Halte-Flags auf und wirft **nicht**.
+- `setCup({ dice?, rolls? })` validiert atomar (`rolls` ganze Zahl 1–10, Pool über bestehende Pool-Spec, max. 10 Würfel, mind. 1 Würfel), setzt die Konfiguration zurück und wechselt in den Cup-Modus.
+- In `ArcanaDice.getState()` bzw. `ArcanaDice.getCupState()` steht additiv `cup: { rolls, rollsLeft, rollNumber, dice:[{type,value,held}], held:[...], pool, poolExpr, rolling, lastResult }` bereit; `getState()` enthält weiterhin alle bisherigen Felder.
+- `postMessage`: `arcana:set-cup` `{ dice?, rolls? }`, `arcana:hold` `{ index? }` oder `{ held: [...] }`, `arcana:new-turn`; `arcana:roll`, `arcana:get-state`, `arcana:set-check` usw. funktionieren auch im Cup-Modus.
+- Das erweiterte `result`-Event enthält zusätzlich zu den bestehenden Feldern (`raw`, `bonus`, `total`, `target`, `success`, `dice` …) die Cup-Felder `mode: 'cup'`, `sum`, `values`, `held`, `rolls`, `rollsLeft`, `rollNumber`; `dice` enthält alle Würfel inklusive `held`.
+
+**Ergebnisbeispiel (Auszug):**
+
+```js
+{
+  mode: 'cup',
+  raw: 18, sum: 18, bonus: 2, total: 20, target: 15, success: true,
+  natural20: false, natural1: false, checkLabel: 'Probe',
+  dice: [
+    { type: 'd6', label: 'W6', value: 4, max: 6, held: true },
+    { type: 'd6', label: 'W6', value: 6, max: 6, held: false }
+    // … alle Würfel in fester Pool-Reihenfolge
+  ],
+  values: [4, 6], held: [true, false],
+  rolls: 3, rollsLeft: 2, rollNumber: 1,
+  verdict: 'ok', title: 'Ordentlicher Pool', counts: { d6: 5 }, poolExpr: '5d6'
+}
+```
+
+Die DOM-freie Zustandslogik liegt in `src/core/CupState.js`, die Becher-Innenphysik in `src/core/CupInterior.js`; beides ist per `node --test tests/cup-mode.test.cjs tests/cup-interior.test.cjs` testbar. Die Innenphysik ist bewusst eine leichte Partikel-/Kugel-Approximation (kein Starrkörper, keine vollständige Würfel-gegen-Würfel-Innenkollision), reicht aber für sichtbar fliegende Würfel im Becher.
+
+---
+
+## 6. Custom-Pool & Physik
 
 - Pool-Größe: 1–10 Würfel, frei mischbar aus W4, W6, W8, W10, W12, W20, W100.
 - Jeder Würfel bleibt ein echter Starrkörper mit Tisch- und Bandkontakten, Tumble und Settle auf der obersten Fläche.
@@ -273,7 +364,7 @@ Weitere Methoden: `setMode`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `
 
 ---
 
-## 6. Dateien
+## 7. Dateien
 
 | Datei | Zweck |
 | --- | --- |

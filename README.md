@@ -29,6 +29,7 @@ Ein eigenständiges, offline lauffähiges 3D-Würfel-PoC im Browser: keine Insta
 - **Greifen, ziehen, kreisen, loslassen:** Der Würfel dreht sich sofort in der Hand, Kreisen lädt den Spin auf (HUD ×1.0 bis ×3.2) und der Schwung geht beim Abwurf in den Flug über.
 - **Aufladbare Bande:** Je härter der Aufprall, desto stärker der Abprall – harte Treffer können schneller zurückkommen, als sie ankamen. Aufgeladene Bandentreffer laden die Bande für den nächsten Abpraller weiter auf.
 - **Custom-Pool bis 10 Würfel:** Frei mischbar, mit Hitbox-Kollisionen untereinander. „Alle auf einmal werfen“ oder den **ganzen Pool** auf der leeren Matte greifen: Die Würfel werden so nah wie möglich zu einem kompakten Haufen zusammengeführt, kreisen gemeinsam und fliegen zusammen los.
+- **Becher-/Kniffel-Modus (`mode=cup`):** Würfel im 3D-Becher sichtbar schütteln – automatisch per Button/API oder mit Maus/Touch greifen und hin- und herbewegen (kleine Becher-Innenphysik mit Abprallen/Dämpfung), danach auskippen und auf der Matte landen lassen. Einzelne Würfel per Klick halten (goldener Ring) oder wieder freigeben, mit begrenzter Wurfanzahl pro Zug (`rolls`, Standard 3), `newTurn()` und erweitertem Ergebnis inklusive `dice`/`values`/`held`. Bestehende Modi bleiben unverändert.
 - **Einbettbares Widget:** Kompakter Modus (`?embed=1`) mit eigenem Würfeln-Knopf, Bonus, Ziel/DC, optionalem „Nochmal“, Bild-Export und JS-/`postMessage`-API.
 - **Bild-Export:** Nur die Würfel, transparent, scharf und komprimiert als WebP (optional PNG) – z. B. für Chat, Discord oder Uploads.
 - **Läuft offline per `file://`:** Three.js r160 ist lokal eingebunden, keine externen Requests, keine Abhängigkeiten zur Laufzeit.
@@ -68,6 +69,7 @@ Einfach das Script einbinden und `ArcanaDiceEmbed.mount(...)` aufrufen. Der Helf
     bonus: 5,                // wird auf die Augensumme addiert
     target: 15,              // Ziel / DC / SG – weglassen oder null = kein Erfolgs-Check
     label: 'Angriff',        // Titel im Widget
+    // mode: 'cup', dice: '5d6', rolls: 3,   // optional: Becher/Kniffel-Modus
     width: '360px',          // Standard: min(100%, 360px)
     height: '260px',         // Standard: 260px
     reroll: 'label',         // 'label' = „Würfeln“ bleibt, 'Nochmal'/true = „Nochmal“, false = kein Knopf nach dem Wurf
@@ -82,7 +84,7 @@ Einfach das Script einbinden und `ArcanaDiceEmbed.mount(...)` aufrufen. Der Helf
 </script>
 ```
 
-Das Widget bringt seinen eigenen **Würfeln**-Knopf mit. Wichtige Optionen: `dice`/`pool`, `mode`, `die`, `bonus`, `target`/`dc`, `label`, `width`, `height`, `reroll`, `exportButton`, `sound`, `autoRoll`, `transparent`, `borderRadius`, `onResult`, `onReady`, `onStart`, `onError`.
+Das Widget bringt seinen eigenen **Würfeln**-Knopf mit. Wichtige Optionen: `dice`/`pool`, `mode` (`single`/`custom`/`cup`), `rolls`, `die`, `bonus`, `target`/`dc`, `label`, `width`, `height`, `reroll`, `exportButton`, `sound`, `autoRoll`, `transparent`, `borderRadius`, `onResult`, `onReady`, `onStart`, `onError`.
 
 <p>
   <img src="docs/screenshot-embed.png" width="480" alt="Eingebettetes Widget nach einem Wurf mit Bonus, Ziel und Download-Knopf">
@@ -106,7 +108,8 @@ Wichtige URL-Parameter:
 | `embed=1` | `1` / `true` | Kompakter Widget-Modus (nur Tray + Info-/Ergebnisleisten) |
 | `dice=…` / `pool=…` | `1d20`, `2d6`, `3d6`, `1d20+1d4`, `d6+d6+d20` | Ein einzelner Würfel → Einzelmodus, mehrere → Custom-Pool |
 | `die=d20` | `d4` … `d100` | Einzelwürfel direkt wählen |
-| `mode=single\|custom` | optional | Modus erzwingen (z. B. `mode=custom&dice=1d20` für einen 1er-Pool) |
+| `mode=single\|custom\|cup` | optional | Modus erzwingen (z. B. `mode=custom&dice=1d20` für einen 1er-Pool oder `mode=cup&dice=5d6` für den Becher) |
+| `rolls=3` | 1–10 | Erlaubte Schüttelwürfe pro Zug im Cup-Modus (Standard 3) |
 | `bonus=5` | Zahl oder Summe (`3+2`, `-1`) | Bonus auf die Augensumme |
 | `target=15` / `dc=15` | Zahl | Zielwert; Ergebnis enthält `success` (`total >= target`) |
 | `label=Angriff` | Text | Titel im Widget |
@@ -139,7 +142,7 @@ const img = await tray.exportImage({ size: 512, format: 'webp', quality: 0.86 })
 document.querySelector('#preview').src = img.dataUrl;
 ```
 
-Rückgabewert von `mount`: `roll`, `setMode`, `setDie`, `setPool`, `addDie`, `removeDie`, `setCheck`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `setExportButton`, `exportImage`, `clear`, `setSound`, `getState`, `on`, `destroy`.
+Rückgabewert von `mount`: `roll`, `setMode`, `setDie`, `setPool`, `setCup`, `toggleHold`, `setHeld`, `newTurn`, `addDie`, `removeDie`, `setCheck`, `setBonus`, `setTarget`, `setLabel`, `setReroll`, `setExportButton`, `exportImage`, `clear`, `setSound`, `getState`, `on`, `destroy`.
 
 ### Direkt im iframe / auf der Würfelseite
 
@@ -155,6 +158,16 @@ ArcanaDice.setPool('2d6');
 ArcanaDice.setCheck({ bonus: 3, target: null, label: 'Schaden' });
 const dmg = await ArcanaDice.roll();
 // dmg = { raw: 7, bonus: 3, total: 10, target: null, success: null, dice: [...] }
+
+// Becher/Kniffel: 5 W6, 3 Würfe pro Zug
+ArcanaDice.setMode('cup');
+ArcanaDice.setCup({ dice: '5d6', rolls: 3 });
+const first = await ArcanaDice.roll();   // Becher schüttelt automatisch, Würfel fliegen sichtbar im Becher und werden ausgekippt
+// first = { mode: 'cup', raw, sum, bonus, total, target, success, dice: [{ type, label, value, max, held }], values, held, rolls, rollsLeft, rollNumber, ... }
+ArcanaDice.toggleHold(0);        // Würfel 0 halten / wieder freigeben
+await ArcanaDice.roll();          // nur nicht gehaltene Würfel werden neu geschüttelt
+ArcanaDice.setHeld([0, 2]);      // alternativ Indizes oder Boolean-Array setzen
+ArcanaDice.newTurn();             // rollsLeft = rolls, Halten aufgehoben, kein Wurf
 ```
 
 Events: `ready`, `start`, `result`, `state`, `image`, `error` – über `ArcanaDice.on(name, fn)` oder als DOM-Event `arcana:result` / `arcana:image` usw. auf `window`.
@@ -183,7 +196,7 @@ window.addEventListener('message', (event) => {
 });
 ```
 
-Weitere Nachrichten: `arcana:set-pool`, `arcana:set-mode`, `arcana:set-die`, `arcana:add-die`, `arcana:remove-die`, `arcana:set-reroll`, `arcana:set-export`, `arcana:set-sound`, `arcana:clear`, `arcana:get-state`, `arcana:export-image`.
+Weitere Nachrichten: `arcana:set-pool`, `arcana:set-mode`, `arcana:set-die`, `arcana:add-die`, `arcana:remove-die`, `arcana:set-reroll`, `arcana:set-export`, `arcana:set-sound`, `arcana:clear`, `arcana:get-state`, `arcana:export-image` sowie für den Cup-Modus `arcana:set-cup` (`{ dice?, rolls? }`), `arcana:hold` (`{ index? }` oder `{ held: [...] }`) und `arcana:new-turn`.
 
 ---
 
@@ -239,6 +252,8 @@ arcana-dice/
 ├─ src/                      OOP-Klassen als klassische Scripts (kein Build, file://-fähig)
 │  ├─ core/
 │  │  ├─ Rules.js            Würfel-Konstanten, Notation, Checks, Verdicts
+│  │  ├─ CupInterior.js      Leichtgewichtige Becher-Innenphysik (Kegel, Gravitation, Abprallen, Dämpfung)
+│  │  ├─ CupState.js         DOM-freie Becher-/Kniffel-Zustandslogik (rolls, Halten, Ergebnis)
 │  │  ├─ AppState.js         Zustand, Statistik, LocalStorage
 │  │  └─ EventBus.js         Host-Callbacks, DOM-Events, postMessage-Payloads
 │  ├─ dice/
@@ -248,7 +263,8 @@ arcana-dice/
 │  ├─ scene/
 │  │  ├─ TrayScene.js        Renderer, Kamera, Licht, Tray, Loop
 │  │  ├─ PoolSystem.js       Custom-Pool, Hitboxen, Cluster, Deadline
-│  │  ├─ DragController.js   Greifen/Ziehen/Kreisen/Werfen (Einzel, Pool, Gruppe)
+│  │  ├─ CupSystem.js        Becher-Mesh, Schüttel-/Auskipp-Animation, Halte-Ringe
+│  │  ├─ DragController.js   Greifen/Ziehen/Kreisen/Werfen (Einzel, Pool, Gruppe) + Cup-Klick
 │  │  ├─ MatTexture.js       Prozedurale Filz-/Ring-Textur
 │  │  └─ ResultExporter.js   Transparenter Bild-Export (WebP/PNG)
 │  ├─ ui/

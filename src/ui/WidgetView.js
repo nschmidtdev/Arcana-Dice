@@ -10,14 +10,24 @@
   const { DICE, DICE_ORDER, EMBED, signedBonus, signedBonusSpaced } = Rules;
 
   class WidgetView {
-    constructor({ dom, store }) {
+    constructor({ dom, store, cup }) {
       this.dom = dom;
       this.store = store;
+      this.cup = cup || null;
       this.widgetHasResult = false;
     }
 
     formulaCoreText() {
       const state = this.store.state;
+      if (state.uiMode === 'cup' && this.cup) {
+        const pool = this.cup.pool;
+        const parts = [];
+        DICE_ORDER.forEach((t) => {
+          const n = pool[t] | 0;
+          if (n > 0) parts.push(n > 1 ? `${n}× ${DICE[t].label}` : DICE[t].label);
+        });
+        return parts.length ? parts.join(' + ') : 'Leerer Becher';
+      }
       if (state.uiMode === 'custom') {
         const parts = [];
         DICE_ORDER.forEach((t) => {
@@ -37,6 +47,7 @@
 
     widgetEmptyPool() {
       const state = this.store.state;
+      if (state.uiMode === 'cup') return !this.cup || this.cup.dice.length === 0;
       return state.uiMode === 'custom' && this.store.poolSize() === 0;
     }
 
@@ -60,6 +71,7 @@
 
     widgetRerollLocked() {
       const state = this.store.state;
+      if (state.uiMode === 'cup') return false;
       return EMBED && state.mode === 'idle' && this.widgetHasResult && this.store.rollUi.reroll === false;
     }
 
@@ -70,6 +82,33 @@
       if (!dom.widgetRollBtn) return;
       const busy = mode !== 'idle';
       const empty = this.widgetEmptyPool();
+      if (state.uiMode === 'cup') {
+        const cs = this.cup ? this.cup.getState() : null;
+        const noRolls = !!cs && cs.rollsLeft <= 0;
+        const disabled = busy || empty || noRolls;
+        const label = busy
+          ? 'Schütteln …'
+          : empty ? 'Becher leer' : noRolls ? 'Neuer Zug' : `Schütteln · noch ${cs ? cs.rollsLeft : 0}`;
+        dom.widgetRollBtn.hidden = false;
+        dom.widgetRollBtn.disabled = disabled;
+        dom.widgetRollBtn.classList.toggle('is-rolling', busy);
+        dom.widgetRollBtn.setAttribute('aria-hidden', 'false');
+        dom.widgetRollBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+        dom.widgetRollLabel.textContent = label;
+        dom.widgetRollBtn.title = busy
+          ? 'Becher wird geschüttelt …'
+          : empty
+            ? 'Keine Würfel im Becher'
+            : noRolls
+              ? 'Keine Würfe mehr – neuer Zug nötig (newTurn)'
+              : 'Becher schütteln – nicht gehaltene Würfel werden neu geworfen';
+        if (dom.widgetExportBtn) {
+          const showExport = rollUi.exportButton !== false && !busy && this.widgetHasResult && !empty;
+          dom.widgetExportBtn.hidden = !showExport;
+          dom.widgetExportBtn.disabled = !showExport;
+        }
+        return;
+      }
       const afterResult = !busy && this.widgetHasResult;
       const hideAfterResult = afterResult && rollUi.reroll === false;
       const rerollLabel = typeof rollUi.reroll === 'string' && rollUi.reroll !== 'label' ? rollUi.reroll : 'Würfeln';
@@ -101,7 +140,10 @@
       const dom = this.dom;
       const state = this.store.state;
       if (!dom.resultExportBtn) return;
-      const hasResult = state.uiMode === 'custom' ? !!state.custom.last : state.last[state.dieType] !== null;
+      let hasResult;
+      if (state.uiMode === 'custom') hasResult = !!state.custom.last;
+      else if (state.uiMode === 'cup') hasResult = !!(this.cup && this.cup.getState().lastResult);
+      else hasResult = state.last[state.dieType] !== null;
       const show = this.store.rollUi.exportButton !== false && state.mode === 'idle' && hasResult;
       dom.resultExportBtn.hidden = !show;
       dom.resultExportBtn.disabled = !show;
@@ -117,6 +159,19 @@
       dom.widgetTotal.textContent = '–';
       dom.widgetTotal.classList.remove('is-pop');
       const empty = this.widgetEmptyPool();
+      if (state.uiMode === 'cup') {
+        const cs = this.cup ? this.cup.getState() : null;
+        const noRolls = !!cs && cs.rollsLeft <= 0;
+        dom.widgetHeadline.textContent = empty ? 'Becher ist leer' : noRolls ? 'Neuer Zug nötig' : 'Bereit';
+        dom.widgetBreakdown.textContent = empty
+          ? 'Keine Würfel konfiguriert.'
+          : noRolls
+            ? 'Keine Würfe mehr – neuer Zug.'
+            : `Noch ${cs ? cs.rollsLeft : 0} von ${cs ? cs.rolls : 0} Würfen.`;
+        dom.widgetBreakdown.removeAttribute('title');
+        this.syncWidgetButton(state.mode);
+        return;
+      }
       dom.widgetHeadline.textContent = empty ? 'Pool ist leer' : 'Bereit';
       dom.widgetBreakdown.textContent = empty ? 'Keine Würfel konfiguriert.' : 'Würfeln für Ergebnis.';
       dom.widgetBreakdown.removeAttribute('title');
@@ -130,6 +185,13 @@
       dom.widgetBottom.dataset.state = 'rolling';
       dom.widgetTotal.textContent = '…';
       dom.widgetTotal.classList.remove('is-pop');
+      if (this.store.state.uiMode === 'cup') {
+        dom.widgetHeadline.textContent = 'Becher schüttelt …';
+        dom.widgetBreakdown.textContent = 'Die Würfel fallen auf die Matte.';
+        dom.widgetBreakdown.removeAttribute('title');
+        this.syncWidgetButton(mode);
+        return;
+      }
       dom.widgetHeadline.textContent = mode === 'dragging' ? 'Wurf im Gange' : 'Würfelt …';
       dom.widgetBreakdown.textContent = mode === 'dragging' ? 'Loslassen zum Werfen.' : 'Die Physik entscheidet.';
       dom.widgetBreakdown.removeAttribute('title');

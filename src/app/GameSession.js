@@ -18,9 +18,11 @@
       this.dom = dom;
       this.store = new AppState();
       this.bus = new EventBus();
+      this.cup = new Arcana.CupState({ rules: Rules });
+      this.cupPendingIndices = null;
       this.audio = new AudioEngine(this.store);
-      this.widget = new WidgetView({ dom, store: this.store });
-      this.mainView = new MainView({ dom, store: this.store, widget: this.widget });
+      this.widget = new WidgetView({ dom, store: this.store, cup: this.cup });
+      this.mainView = new MainView({ dom, store: this.store, widget: this.widget, cup: this.cup });
       this.three = null;
       this.pendingRoll = null;
       this.lastResultPayload = null;
@@ -46,23 +48,76 @@
           this.finishThrow(rawResult);
         },
         onPoolSettle: (results) => {
-          this.finishPoolThrow(results);
+          if (this.store.state.uiMode === 'cup') this.finishCupThrow(results);
+          else this.finishPoolThrow(results);
+        },
+        onCupDieClick: (index) => {
+          this.apiToggleHold(index);
+        },
+        onCupDragStart: () => this.beginCupDragRoll(),
+        onCupPour: () => {
+          this.audio.playWhooshSound(0.35);
+        },
+        onCupRattle: (intensity) => {
+          this.audio.playCupRattle(intensity);
         }
       };
 
       this.bridge = new EmbedBridge({ session: this, bus: this.bus, dom });
     }
 
+    getCupState() {
+      return this.cup ? this.cup.getState() : null;
+    }
+
+    getCupValues() {
+      return this.cup ? this.cup.dice.map((d) => d.value) : [];
+    }
+
+    getCupHeld() {
+      return this.cup ? this.cup.dice.map((d) => !!d.held) : [];
+    }
+
+    syncCupFromStore() {
+      if (!this.cup) return;
+      const cupCfg = this.store.state.cup || { pool: Rules.blankPool(), rolls: 3 };
+      if (!this.cup.configure({ dice: cupCfg.pool, rolls: cupCfg.rolls })) {
+        this.cup.configure({ dice: '5d6', rolls: 3 });
+      }
+      this.cup.newTurn();
+      this.store.state.cup.pool = Object.assign({}, this.cup.pool);
+      this.store.state.cup.rolls = this.cup.rolls;
+    }
+
+    syncCupHeldToThree() {
+      if (this.three && this.store.state.uiMode === 'cup') {
+        this.three.setCupHeld(this.getCupHeld());
+      }
+    }
+
     emitStart() {
       const state = this.store.state;
       const base = { check: Object.assign({}, this.store.checkConfig), formula: this.widget.formulaText() };
-      const detail = state.uiMode === 'custom'
-        ? Object.assign({
+      let detail;
+      if (state.uiMode === 'custom') {
+        detail = Object.assign({
           mode: 'custom',
           pool: Object.assign({}, state.custom.pool),
           poolExpr: this.store.poolExprFromCounts(state.custom.pool)
-        }, base)
-        : Object.assign({ mode: 'single', die: state.dieType, label: DICE[state.dieType].label }, base);
+        }, base);
+      } else if (state.uiMode === 'cup' && this.cup) {
+        const cs = this.cup.getState();
+        detail = Object.assign({
+          mode: 'cup',
+          pool: Object.assign({}, cs.pool),
+          poolExpr: cs.poolExpr,
+          rolls: cs.rolls,
+          rollsLeft: cs.rollsLeft,
+          rollNumber: cs.rollNumber
+        }, base);
+      } else {
+        detail = Object.assign({ mode: 'single', die: state.dieType, label: DICE[state.dieType].label }, base);
+      }
       this.bus.emitEvent('start', detail);
     }
 
@@ -200,6 +255,43 @@
       return payload;
     }
 
+    finishCupThrow(results) {
+      const state = this.store.state;
+      if (state.uiMode !== 'cup' || !this.cup) return null;
+      const indices = Array.isArray(this.cupPendingIndices) ? this.cupPendingIndices : [];
+      const values = indices.map((i) => (results && results[i] ? results[i].value : undefined));
+      const payload = this.cup.finishRoll(values, this.store.checkConfig);
+      if (!payload) {
+        this.cupPendingIndices = null;
+        state.mode = 'idle';
+        this.mainView.applyModeUI('idle');
+        const pending = this.pendingRoll;
+        this.pendingRoll = null;
+        if (pending) pending.reject(new Error('Becher-Wurf konnte nicht ausgewertet werden.'));
+        return null;
+      }
+      this.cupPendingIndices = null;
+
+      this.mainView.applyModeUI('idle');
+      this.mainView.showCupResult(payload, true);
+      this.mainView.refreshCupHeld();
+      this.widget.renderWidgetResult(payload);
+      this.lastResultPayload = payload;
+
+      const verdict = Rules.customVerdict({ total: payload.raw, dice: payload.dice });
+      const fxKey = payload.target != null ? (payload.success ? (payload.natural20 ? 'crit' : 'good') : 'fail') : verdict.key;
+      this.mainView.triggerStageFx(fxKey);
+      this.audio.playResultCue(fxKey);
+      if (this.three) {
+        if (fxKey === 'crit') this.three.burst(0xffd07a, 110, 1.35);
+        else if (fxKey === 'fail') this.three.burst(0xff5f57, 64, 0.95);
+        else this.three.burst(0xf3d6aa, 38, 0.72);
+      }
+      this.resolvePendingRoll(payload);
+      this.bus.emitEvent('result', payload);
+      return payload;
+    }
+
     revealStage() {
       if (EMBED) return;
       const r = this.dom.stageShell.getBoundingClientRect();
@@ -266,7 +358,65 @@
       return true;
     }
 
+    startCupThrow() {
+      const state = this.store.state;
+      if (state.mode !== 'idle' || state.uiMode !== 'cup' || !this.cup) return false;
+      const plan = this.cup.beginRoll();
+      if (!plan) return false;
+      this.cupPendingIndices = plan.indices.slice();
+      this.revealStage();
+      if (!this.three) {
+        state.mode = 'flying';
+        this.mainView.applyModeUI('flying');
+        this.emitStart();
+        this.audio.playWhooshSound(0.2);
+        global.setTimeout(() => {
+          if (this.store.state.mode !== 'flying' || this.store.state.uiMode !== 'cup') return;
+          const pending = this.cupPendingIndices || [];
+          const all = this.cup.dice.map((d) => ({ type: d.type, value: d.value }));
+          pending.forEach((idx) => {
+            all[idx].value = Rules.randomRawFor(this.cup.dice[idx].type);
+          });
+          this.finishCupThrow(all);
+        }, 700);
+        return true;
+      }
+      state.mode = 'flying';
+      this.mainView.applyModeUI('flying');
+      if (!this.three.startCupThrow(plan.indices)) {
+        this.cup.cancelRoll();
+        this.cupPendingIndices = null;
+        state.mode = 'idle';
+        this.mainView.applyModeUI('idle');
+        return false;
+      }
+      this.emitStart();
+      return true;
+    }
+
+    beginCupDragRoll() {
+      const state = this.store.state;
+      if (state.mode !== 'idle' || state.uiMode !== 'cup' || !this.cup || !this.three) return false;
+      if (this.cup.rollsLeft <= 0 || this.cup.rolling) return false;
+      const plan = this.cup.beginRoll();
+      if (!plan) return false;
+      this.cupPendingIndices = plan.indices.slice();
+      state.mode = 'flying';
+      this.mainView.applyModeUI('flying');
+      if (!this.three.startCupManualShake(plan.indices)) {
+        this.cup.cancelRoll();
+        this.cupPendingIndices = null;
+        state.mode = 'idle';
+        this.mainView.applyModeUI('idle');
+        return false;
+      }
+      this.emitStart();
+      this.audio.playPickupSound();
+      return true;
+    }
+
     startPrimaryThrow() {
+      if (this.store.state.uiMode === 'cup') return this.startCupThrow();
       return this.store.state.uiMode === 'custom' ? this.startPoolThrow() : this.startAutoThrow();
     }
 
@@ -289,12 +439,19 @@
     setUiMode(nextMode, options) {
       const state = this.store.state;
       const next = nextMode === 'custom' || nextMode === 'pool' ? 'custom'
-        : nextMode === 'single' || nextMode === 'solo' ? 'single' : null;
+        : nextMode === 'single' || nextMode === 'solo' ? 'single'
+          : nextMode === 'cup' || nextMode === 'becher' ? 'cup' : null;
       if (!next || next === state.uiMode || state.mode !== 'idle') return false;
       state.uiMode = next;
       if (next === 'custom') {
         const values = state.custom.last ? state.custom.last.dice.map((d) => d.value) : null;
         if (this.three) this.three.setUiMode('custom', state.custom.pool, values);
+      } else if (next === 'cup') {
+        if (this.three) {
+          this.three.setUiMode('cup', this.cup.pool, this.getCupValues(), this.getCupHeld(), {
+            inCup: this.cup.rollNumber === 0
+          });
+        }
       } else {
         if (this.three) {
           this.three.setUiMode('single');
@@ -327,7 +484,17 @@
     addPoolDie(type) {
       const state = this.store.state;
       const t = Rules.normalizeDieType(type);
-      if (!t || state.mode !== 'idle' || state.uiMode !== 'custom') return false;
+      if (!t || state.mode !== 'idle') return false;
+      if (state.uiMode === 'cup') {
+        if (this.cup.dice.length >= MAX_POOL) {
+          this.showPoolLimitFeedback();
+          return false;
+        }
+        const next = Object.assign(Rules.blankPool(), this.cup.pool);
+        next[t] += 1;
+        return this.apiSetCup({ dice: next });
+      }
+      if (state.uiMode !== 'custom') return false;
       if (this.store.poolSize() >= MAX_POOL) {
         this.showPoolLimitFeedback();
         return false;
@@ -340,7 +507,15 @@
     removePoolDie(type) {
       const state = this.store.state;
       const t = Rules.normalizeDieType(type);
-      if (!t || state.mode !== 'idle' || state.uiMode !== 'custom') return false;
+      if (!t || state.mode !== 'idle') return false;
+      if (state.uiMode === 'cup') {
+        const next = Object.assign(Rules.blankPool(), this.cup.pool);
+        if ((next[t] | 0) <= 0) return false;
+        next[t] -= 1;
+        if (Rules.poolSize(next) < 1) return false;
+        return this.apiSetCup({ dice: next });
+      }
+      if (state.uiMode !== 'custom') return false;
       if (state.custom.pool[t] <= 0) return false;
       state.custom.pool[t] -= 1;
       this.onPoolChanged();
@@ -388,7 +563,19 @@
       if (state.mode !== 'idle') return false;
       this.dom.resultNumber.classList.remove('is-pop');
       this.dom.stageFrame.classList.remove('fx-crit', 'fx-fail');
-      if (state.uiMode === 'custom') {
+      if (state.uiMode === 'cup') {
+        if (!this.cup) return false;
+        this.cup.configure({ dice: this.cup.pool, rolls: this.cup.rolls });
+        this.cup.newTurn();
+        this.cupPendingIndices = null;
+        this.lastResultPayload = null;
+        this.store.state.cup.pool = Object.assign({}, this.cup.pool);
+        this.store.state.cup.rolls = this.cup.rolls;
+        if (this.three) this.three.setUiMode('cup', this.cup.pool, this.getCupValues(), this.getCupHeld(), { inCup: true });
+        this.mainView.uiForCup();
+        this.mainView.applyModeUI('idle');
+        this.store.save();
+      } else if (state.uiMode === 'custom') {
         this.store.resetCustomResults();
         this.store.save();
         if (this.three) this.three.setUiMode('custom', state.custom.pool, null);
@@ -444,7 +631,8 @@
         reroll: this.store.rollUi.reroll,
         exportButton: this.store.rollUi.exportButton,
         formula: this.widget.formulaText(),
-        lastResult: this.lastResultPayload
+        lastResult: this.lastResultPayload,
+        cup: this.getCupState()
       };
       if (state.uiMode === 'custom') {
         base.pool = Object.assign({}, state.custom.pool);
@@ -453,6 +641,15 @@
         base.history = state.custom.history.slice();
         base.stats = Object.assign({}, state.custom.stats);
         base.dice = this.three && this.three.getPoolDebug ? this.three.getPoolDebug() : null;
+      } else if (state.uiMode === 'cup') {
+        const cs = this.cup.getState();
+        base.pool = Object.assign({}, cs.pool);
+        base.poolExpr = cs.poolExpr;
+        base.last = this.lastResultPayload && this.lastResultPayload.mode === 'cup' ? this.lastResultPayload : cs.lastResult;
+        base.history = [];
+        base.stats = { rolls: cs.rollNumber, sum: 0, best: 0 };
+        base.dice = this.three && this.three.getPoolDebug ? this.three.getPoolDebug() : null;
+        base.cupDebug = this.three && this.three.getCupDebug ? this.three.getCupDebug() : null;
       } else {
         base.die = state.dieType;
         base.last = state.last[state.dieType];
@@ -469,12 +666,24 @@
         if (state.mode !== 'idle') { reject(new Error('Die Würfel sind noch in Bewegung.')); return; }
         if (this.pendingRoll) { reject(new Error('Ein Wurf ist bereits aktiv.')); return; }
         if (target !== undefined && target !== null) {
-          const isSingleName = typeof target === 'string' && /^(?:d|w)?(4|6|8|10|12|20|100)$/i.test(target.trim());
-          if (isSingleName) {
-            if (!this.setDieFromApi(target)) { reject(new Error('Dieser Würfel konnte nicht gewählt werden.')); return; }
+          if (state.uiMode === 'cup') {
+            if (!this.apiSetCup({ dice: target })) { reject(new Error('Ungültiger Würfel-Pool: ' + String(target))); return; }
           } else {
-            if (!this.setPoolCounts(target)) { reject(new Error('Ungültiger Würfel-Pool: ' + String(target))); return; }
+            const isSingleName = typeof target === 'string' && /^(?:d|w)?(4|6|8|10|12|20|100)$/i.test(target.trim());
+            if (isSingleName) {
+              if (!this.setDieFromApi(target)) { reject(new Error('Dieser Würfel konnte nicht gewählt werden.')); return; }
+            } else {
+              if (!this.setPoolCounts(target)) { reject(new Error('Ungültiger Würfel-Pool: ' + String(target))); return; }
+            }
           }
+        }
+        if (state.uiMode === 'cup' && this.cup && this.cup.rollsLeft <= 0) {
+          reject(new Error('Keine Würfe mehr in diesem Zug. Bitte newTurn() aufrufen.'));
+          return;
+        }
+        if (state.uiMode === 'cup' && this.cup && this.cup.rolling) {
+          reject(new Error('Der Becher wird bereits geschüttelt.'));
+          return;
         }
         this.pendingRoll = { resolve, reject };
         if (!this.startPrimaryThrow()) {
@@ -485,6 +694,9 @@
     }
 
     apiSetPool(pool) {
+      if (this.store.state.uiMode === 'cup') {
+        return this.apiSetCup({ dice: pool });
+      }
       const counts = Rules.parsePoolSpec(pool);
       if (!counts) return false;
       return this.setPoolCounts(counts);
@@ -492,10 +704,78 @@
 
     apiSetMode(mode) {
       const next = mode === 'custom' || mode === 'pool' ? 'custom'
-        : mode === 'single' || mode === 'solo' ? 'single' : null;
+        : mode === 'single' || mode === 'solo' ? 'single'
+          : mode === 'cup' || mode === 'becher' ? 'cup' : null;
       if (!next) return false;
       if (this.store.state.uiMode === next) return true;
       return this.setUiMode(next);
+    }
+
+    apiSetCup(options) {
+      const state = this.store.state;
+      if (state.mode !== 'idle' || !this.cup) return false;
+      const opts = options && typeof options === 'object' ? options : {};
+      const patch = {};
+      if (Object.prototype.hasOwnProperty.call(opts, 'rolls')) patch.rolls = opts.rolls;
+      const diceRaw = Object.prototype.hasOwnProperty.call(opts, 'dice') ? opts.dice
+        : (Object.prototype.hasOwnProperty.call(opts, 'pool') ? opts.pool : undefined);
+      if (diceRaw !== undefined) patch.dice = diceRaw;
+      const prevRolls = this.cup.rolls;
+      const prevExpr = Rules.poolExprFromCounts(this.cup.pool);
+      if (!this.cup.configure(patch)) return false;
+      const changed = this.cup.rolls !== prevRolls || Rules.poolExprFromCounts(this.cup.pool) !== prevExpr;
+      state.cup.pool = Object.assign({}, this.cup.pool);
+      state.cup.rolls = this.cup.rolls;
+      const wasCup = state.uiMode === 'cup';
+      state.uiMode = 'cup';
+      this.cupPendingIndices = null;
+      if (changed || !wasCup) {
+        this.lastResultPayload = null;
+        if (this.three) this.three.setUiMode('cup', this.cup.pool, this.getCupValues(), this.getCupHeld(), { inCup: true });
+        this.mainView.uiForMode();
+        this.mainView.applyModeUI('idle');
+        this.store.save();
+      } else {
+        this.mainView.applyModeUI('idle');
+      }
+      return true;
+    }
+
+    apiToggleHold(index) {
+      const state = this.store.state;
+      if (!this.cup || state.uiMode !== 'cup' || state.mode !== 'idle') return false;
+      if (!this.cup.toggleHold(index)) return false;
+      this.afterCupHoldChanged();
+      return true;
+    }
+
+    apiSetHeld(spec) {
+      const state = this.store.state;
+      if (!this.cup || state.uiMode !== 'cup' || state.mode !== 'idle') return false;
+      if (!this.cup.setHeld(spec)) return false;
+      this.afterCupHoldChanged();
+      return true;
+    }
+
+    afterCupHoldChanged() {
+      this.syncCupHeldToThree();
+      this.mainView.refreshCupHeld();
+      this.mainView.applyModeUI('idle');
+    }
+
+    apiNewTurn() {
+      const state = this.store.state;
+      if (state.mode !== 'idle' || !this.cup) return false;
+      this.cup.newTurn();
+      this.cupPendingIndices = null;
+      if (state.uiMode === 'cup') {
+        this.syncCupHeldToThree();
+        if (this.three) this.three.resetCupDiceToCup();
+        this.mainView.setCupResultIdle();
+        this.mainView.applyModeUI('idle');
+        this.widget.renderWidgetIdle();
+      }
+      return true;
     }
 
     setCheckConfig(patch) {
@@ -573,6 +853,7 @@
       let tag = this.store.checkConfig.label;
       if (!tag) {
         if (state.uiMode === 'custom') tag = this.store.poolExprFromCounts() || 'pool';
+        else if (state.uiMode === 'cup' && this.cup) tag = Rules.poolExprFromCounts(this.cup.pool) || 'becher';
         else tag = state.dieType || 'wurf';
       }
       tag = String(tag).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'wurf';
@@ -586,9 +867,12 @@
       const opts = options && typeof options === 'object' ? options : {};
       if (!this.three || !this.three.captureResultImage) throw new Error('Bild-Export ist ohne 3D-Ansicht nicht verfügbar.');
       if (state.mode !== 'idle') throw new Error('Der Wurf ist noch nicht fertig.');
-      const hasResult = state.uiMode === 'custom' ? !!state.custom.last : state.last[state.dieType] !== null;
+      const hasResult = state.uiMode === 'custom' ? !!state.custom.last
+        : state.uiMode === 'cup' ? !!(this.cup && this.cup.getState().lastResult)
+          : state.last[state.dieType] !== null;
       if (!hasResult) throw new Error('Noch kein Ergebnis zum Exportieren.');
       if (state.uiMode === 'custom' && this.store.poolSize() === 0) throw new Error('Keine Würfel im Pool.');
+      if (state.uiMode === 'cup' && (!this.cup || this.cup.dice.length === 0)) throw new Error('Keine Würfel im Becher.');
       const img = await this.three.captureResultImage({ format: opts.format, size: opts.size, quality: opts.quality });
       const filename = (typeof opts.filename === 'string' && opts.filename.trim()) ? opts.filename.trim() : this.defaultExportFilename(img);
       const out = {
@@ -674,14 +958,18 @@
         allStats: JSON.parse(JSON.stringify(state.stats)),
         physics,
         custom: JSON.parse(JSON.stringify(state.custom)),
+        cup: this.getCupState(),
         poolDebug: this.three && !single ? this.three.getPoolDebug() : null,
+        cupDebug: this.three && state.uiMode === 'cup' ? this.three.getCupDebug() : null,
         check: Object.assign({}, this.store.checkConfig)
       };
     }
 
     screenCenter() {
       if (!this.three) return null;
-      return this.store.state.uiMode === 'custom' ? this.three.poolScreenCenter() : this.three.screenCenter();
+      return this.store.state.uiMode === 'custom' || this.store.state.uiMode === 'cup'
+        ? this.three.poolScreenCenter()
+        : this.three.screenCenter();
     }
 
     bindControls() {
@@ -715,6 +1003,7 @@
       });
 
       dom.clearBtn.addEventListener('click', () => this.clearCurrent());
+      if (dom.cupNewTurnBtn) dom.cupNewTurnBtn.addEventListener('click', () => this.apiNewTurn());
 
       dom.soundBtn.addEventListener('click', () => {
         const state = this.store.state;
@@ -741,6 +1030,7 @@
 
       store.load();
       this.bridge.applyUrlConfig();
+      this.syncCupFromStore();
       this.mainView.updateSoundButton();
 
       this.mainView.syncModeSwitch();
@@ -754,7 +1044,12 @@
       const initialType = state.dieType;
       const initialLast = state.last[initialType];
       const initialAnchor = initialLast !== null ? initialLast : DICE[initialType].start;
-      const initialPoolValues = state.custom.last ? state.custom.last.dice.map((d) => d.value) : null;
+      const initialCupState = this.cup.getState();
+      const initialPoolCounts = state.uiMode === 'cup' ? this.cup.pool : state.custom.pool;
+      const initialPoolValues = state.uiMode === 'cup'
+        ? initialCupState.dice.map((d) => d.value)
+        : (state.custom.last ? state.custom.last.dice.map((d) => d.value) : null);
+      const initialPoolHeld = state.uiMode === 'cup' ? initialCupState.held : null;
 
       try {
         if (!global.THREE) throw new Error('THREE ist nicht geladen.');
@@ -765,8 +1060,10 @@
           initialType,
           initialValue: initialAnchor,
           initialUiMode: state.uiMode,
-          initialPoolCounts: state.custom.pool,
-          initialPoolValues
+          initialPoolCounts,
+          initialPoolValues,
+          initialPoolHeld,
+          initialCupInCup: true
         });
       } catch (error) {
         console.error('3D initialization failed:', error);

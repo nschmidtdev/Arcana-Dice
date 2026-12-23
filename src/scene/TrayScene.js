@@ -10,7 +10,7 @@
   const Arcana = global.Arcana = global.Arcana || {};
   const Rules = Arcana.Rules;
   const { TAU, DICE, clamp, easeOutCubic, randFloat, reducedMotion, EMBED } = Rules;
-  const { DieBody, DieMath, DiceCatalog, MatTextureFactory, PoolSystem, DragController, ResultExporter } = Arcana;
+  const { DieBody, DieMath, DiceCatalog, MatTextureFactory, PoolSystem, CupSystem, DragController, ResultExporter } = Arcana;
 
   const LIFT = 0.58;               // die hovers high above the felt before release
   const SPIN_BOOST = 4.0;          // whirl charge 0..1 multiplies throw speed by 1..5
@@ -59,13 +59,18 @@
       this.exporter = new ResultExporter(this);
       this.clock = new THREE.Clock();
       this._dbgN = new THREE.Vector3();
-      this.uiMode = opts.initialUiMode === 'custom' ? 'custom' : 'single';
+      this.uiMode = opts.initialUiMode === 'custom' ? 'custom'
+        : opts.initialUiMode === 'cup' ? 'cup' : 'single';
+      this.cup = new CupSystem(this);
 
       // ----- Initial die, resize observer, loop -----
       this.layout();
       this.activateDie(this.activeType, opts.initialValue);
       if (this.uiMode === 'custom') {
         this.setUiMode('custom', opts.initialPoolCounts || {}, opts.initialPoolValues || null);
+      } else if (this.uiMode === 'cup') {
+        const inCup = opts.initialCupInCup !== false;
+        this.setUiMode('cup', opts.initialPoolCounts || {}, opts.initialPoolValues || null, opts.initialPoolHeld || null, { inCup });
       }
       this.resizeObserver = new ResizeObserver(() => this.layout());
       this.resizeObserver.observe(this.dom.stageView);
@@ -405,7 +410,7 @@
       let ox, oy, oz;
       if (origin) {
         ox = origin.x; oy = origin.y; oz = origin.z;
-      } else if (this.uiMode === 'custom' && this.pool.poolDice.length) {
+      } else if ((this.uiMode === 'custom' || this.uiMode === 'cup') && this.pool.poolDice.length) {
         let sx = 0, sy = 0, sz = 0;
         this.pool.poolDice.forEach((d) => { sx += d.mesh.position.x; sy += d.mesh.position.y; sz += d.mesh.position.z; });
         ox = sx / this.pool.poolDice.length; oy = sy / this.pool.poolDice.length + 0.35; oz = sz / this.pool.poolDice.length;
@@ -526,8 +531,8 @@
       this.dom.canvas.style.cursor = 'default';
     }
 
-    setUiMode(mode, counts, values) {
-      const next = mode === 'custom' ? 'custom' : 'single';
+    setUiMode(mode, counts, values, held, options) {
+      const next = mode === 'custom' ? 'custom' : mode === 'cup' ? 'cup' : 'single';
       const drag = this.drag.drag;
       if (drag.active && drag.kind === 'group') this.drag.resetGroupDragState();
       this.uiMode = next;
@@ -548,11 +553,22 @@
         this.pool.poolGroup.visible = false;
         this.die.visible = true;
         this.ringMesh.visible = true;
+        if (this.cup) this.cup.setVisible(false);
       } else {
         this.die.visible = false;
         this.pool.poolGroup.visible = true;
         this.ringMesh.visible = false;
-        this.pool.sync(counts || {}, values || null);
+        this.pool.sync(counts || {}, values || null, next === 'cup' ? (held || null) : null);
+        if (this.cup) {
+          if (next === 'cup') {
+            this.cup.setVisible(true);
+            this.cup.setHeldFlags(held || null);
+            if (options && options.inCup) this.cup.placeAllInCup();
+            else this.cup.placeOnMat();
+          } else {
+            this.cup.setVisible(false);
+          }
+        }
       }
     }
 
@@ -636,6 +652,7 @@
       }
 
       this.pool.layout();
+      if (this.cup) this.cup.layout();
     }
 
     tick() {
@@ -701,6 +718,9 @@
       if (this.drag.drag.active) {
         this.drag.update(dt, frameNow, elapsed);
       } else if (this.uiMode === 'custom') {
+        this.pool.update(dt, frameNow, elapsed);
+      } else if (this.uiMode === 'cup') {
+        if (this.cup) this.cup.update(dt, frameNow, elapsed);
         this.pool.update(dt, frameNow, elapsed);
       } else if (this.settleAnim) {
         this.ringMesh.visible = false;
@@ -803,6 +823,26 @@
       return this.pool.getDebug();
     }
 
+    startCupThrow(indices) {
+      return this.cup ? this.cup.startShake(indices) : false;
+    }
+
+    startCupManualShake(indices) {
+      return this.cup ? this.cup.startManualShake(indices) : false;
+    }
+
+    resetCupDiceToCup() {
+      if (this.cup && this.uiMode === 'cup') this.cup.placeAllInCup();
+    }
+
+    setCupHeld(held) {
+      if (this.cup) this.cup.setHeldFlags(held);
+    }
+
+    getCupDebug() {
+      return this.cup ? this.cup.getDebug() : null;
+    }
+
     autoThrow() {
       return this.drag.autoThrow();
     }
@@ -824,7 +864,11 @@
     }
 
     cancelDragSafe() {
-      if (this.drag.drag.active) this.drag.releaseDrag(null);
+      if (this.drag.cupDrag && this.drag.cupDrag.active) {
+        this.drag.endCupDrag();
+      } else if (this.drag.drag.active) {
+        this.drag.releaseDrag(null);
+      }
     }
   }
 

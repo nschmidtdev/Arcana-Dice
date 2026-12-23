@@ -13,11 +13,13 @@
   } = Rules;
 
   class MainView {
-    constructor({ dom, store, widget }) {
+    constructor({ dom, store, widget, cup }) {
       this.dom = dom;
       this.store = store;
       this.widget = widget;
+      this.cup = cup || null;
       this.meterSegments = [];
+      this.cupResultShown = false;
     }
 
     fillMeter(segCount) {
@@ -177,8 +179,9 @@
         btn.disabled = state.mode !== 'idle';
       });
       dom.poolPanel.hidden = state.uiMode !== 'custom';
+      if (dom.cupPanel) dom.cupPanel.hidden = state.uiMode !== 'cup';
       const intro = document.querySelector('.intro');
-      if (intro) intro.hidden = state.uiMode === 'custom';
+      if (intro) intro.hidden = state.uiMode !== 'single';
     }
 
     syncPicker() {
@@ -190,6 +193,14 @@
       dom.dieBtns.forEach((btn) => {
         if (!btn.dataset.baseTitle) btn.dataset.baseTitle = btn.title;
         const type = btn.dataset.die;
+        if (state.uiMode === 'cup') {
+          btn.setAttribute('aria-pressed', 'false');
+          btn.classList.remove('is-add', 'has-dice');
+          delete btn.dataset.poolCount;
+          btn.disabled = true;
+          btn.title = 'Becher-Pool über URL/API festlegen (setCup)';
+          return;
+        }
         if (custom) {
           const count = state.custom.pool[type] | 0;
           btn.setAttribute('aria-pressed', 'false');
@@ -292,6 +303,12 @@
         chip.className = 'pool-result';
         if (d.value === cfg.max) chip.classList.add('is-max');
         if (d.value === 1) chip.classList.add('is-one');
+        if (d.held) {
+          chip.classList.add('is-held');
+          chip.title = 'Gehalten – wird beim nächsten Schütteln nicht geworfen';
+        } else if (entry.mode === 'cup') {
+          chip.title = 'Wird beim nächsten Schütteln neu geworfen';
+        }
         if (animate) {
           chip.classList.add('is-new');
           chip.style.animationDelay = `${Math.min(i * 38, 260)}ms`;
@@ -346,8 +363,110 @@
       this.widget.syncResultExportButton();
     }
 
+    cupState() {
+      return this.cup ? this.cup.getState() : null;
+    }
+
+    updateCupPanel() {
+      const dom = this.dom;
+      if (!dom.cupPanel) return;
+      const cs = this.cupState();
+      if (!cs) return;
+      const held = cs.held.filter(Boolean).length;
+      dom.cupRolls.textContent = `${cs.rollsLeft}/${cs.rolls} Würfe übrig`;
+      if (dom.cupNewTurnBtn) {
+        const show = cs.rollsLeft <= 0 && this.store.state.mode === 'idle';
+        dom.cupNewTurnBtn.hidden = !show;
+        dom.cupNewTurnBtn.disabled = !show;
+      }
+      let info;
+      if (cs.lastResult) {
+        info = `${cs.poolExpr || 'Pool'} · Summe ${cs.lastResult.sum}${held ? ` · ${held} gehalten` : ''}`;
+      } else {
+        info = `${cs.poolExpr || 'Pool'} · ${cs.dice.length} Würfel im Becher · Becher ziehen oder schütteln.`;
+      }
+      dom.cupInfo.textContent = cs.rollsLeft <= 0
+        ? `${info} · Keine Würfe mehr – neuer Zug nötig.`
+        : `${info}`;
+    }
+
+    setCupResultIdle() {
+      const dom = this.dom;
+      const cs = this.cupState();
+      const max = Math.max(1, cs ? Rules.poolMaxTotal(cs.pool) : 1);
+      dom.resultCard.dataset.state = 'idle';
+      dom.resultBadge.textContent = 'Becher';
+      dom.resultNumber.textContent = '?';
+      dom.resultNumber.classList.remove('is-wide');
+      dom.resultTitle.textContent = 'Becher bereit';
+      dom.resultSub.textContent = cs && cs.rollsLeft <= 0
+        ? 'Keine Würfe mehr – starte einen neuen Zug.'
+        : 'Becher ziehen oder schütteln – Klick auf einen Würfel hält ihn fest.';
+      dom.poolResults.hidden = true;
+      dom.poolResults.innerHTML = '';
+      this.fillMeter(Math.min(max, 20));
+      this.setMeter(0, 'idle', max);
+      this.cupResultShown = false;
+      this.updateCupPanel();
+    }
+
+    showCupResult(payload, animate) {
+      const dom = this.dom;
+      const cs = this.cupState();
+      const verdict = customVerdict({ total: payload.raw, dice: payload.dice });
+      dom.resultCard.dataset.state = verdict.key;
+      dom.resultBadge.textContent = 'Becher';
+      dom.resultNumber.textContent = String(payload.total);
+      dom.resultNumber.classList.toggle('is-wide', String(payload.total).length >= 3);
+      dom.resultTitle.textContent = verdict.title;
+      const bonusNote = payload.bonus
+        ? ` · Summe ${payload.raw} ${payload.bonus > 0 ? '+' : '−'} ${Math.abs(payload.bonus)} = ${payload.total}`
+        : '';
+      dom.resultSub.textContent = verdict.sub + bonusNote;
+      const rawMax = Math.max(1, Rules.poolMaxTotal(cs ? cs.pool : {}));
+      this.fillMeter(Math.min(rawMax, 20));
+      this.setMeter(payload.raw, verdict.key, rawMax);
+      this.renderPoolResults({ dice: payload.dice, mode: 'cup' }, animate);
+      this.cupResultShown = true;
+      this.updateCupPanel();
+      if (animate) {
+        dom.resultNumber.classList.remove('is-pop');
+        void dom.resultNumber.offsetWidth;
+        dom.resultNumber.classList.add('is-pop');
+      }
+    }
+
+    refreshCupHeld() {
+      if (this.store.state.uiMode !== 'cup') return;
+      this.updateCupPanel();
+      if (this.cupResultShown) {
+        const cs = this.cupState();
+        if (cs) this.renderPoolResults({ dice: cs.dice, mode: 'cup' }, false);
+      }
+    }
+
+    uiForCup() {
+      const dom = this.dom;
+      const cs = this.cupState();
+      dom.app.dataset.uiMode = 'cup';
+      const count = cs ? cs.dice.length : 0;
+      dom.stageMeta.textContent = `${count} Würfel · bis zu ${cs ? cs.rolls : 3} Würfe · Klick hält fest`;
+      dom.statMaxLabel.textContent = 'Gehalten';
+      dom.statMinLabel.textContent = 'Würfe übrig';
+      this.syncModeSwitch();
+      this.updateCupPanel();
+      this.syncPicker();
+      dom.resultBadge.textContent = 'Becher';
+      const last = cs && cs.lastResult;
+      if (last) this.showCupResult(last, false);
+      else this.setCupResultIdle();
+      this.widget.renderWidgetIdle();
+      this.widget.syncResultExportButton();
+    }
+
     uiForMode() {
       if (this.store.state.uiMode === 'custom') this.uiForCustom();
+      else if (this.store.state.uiMode === 'cup') this.uiForCup();
       else this.uiForDie();
     }
 
@@ -358,20 +477,34 @@
       state.mode = mode;
       const busy = mode !== 'idle';
       const custom = state.uiMode === 'custom';
+      const cup = state.uiMode === 'cup';
+      const cs = cup ? this.cupState() : null;
       const emptyPool = custom && store.poolSize() === 0;
-      dom.rollBtn.disabled = busy || emptyPool;
+      const cupEmpty = cup && (!cs || cs.dice.length === 0);
+      const cupNoRolls = cup && !!cs && cs.rollsLeft <= 0;
+      dom.rollBtn.disabled = busy || emptyPool || cupEmpty || cupNoRolls;
       dom.rollBtn.classList.toggle('is-rolling', busy);
       dom.clearBtn.disabled = busy;
-      if (custom) {
+      if (cup) {
+        dom.rollBtnLabel.textContent = busy
+          ? (mode === 'flying' ? 'Becher schüttelt …' : 'Wurf im Gange …')
+          : cupNoRolls ? 'Neuer Zug nötig' : `Schütteln · noch ${cs ? cs.rollsLeft : 0}`;
+        dom.rollBtn.title = cupNoRolls
+          ? 'Keine Würfe mehr – neuer Zug nötig (API: newTurn())'
+          : 'Becher schütteln – nur nicht gehaltene Würfel werden neu geworfen';
+      } else if (custom) {
         dom.rollBtnLabel.textContent = mode === 'dragging' ? 'Wurf im Gange …' : mode === 'flying' ? 'Pool rollt …' : emptyPool ? 'Pool ist leer' : 'Alle auf einmal werfen';
+        dom.rollBtn.title = 'Alle Würfel gleichzeitig werfen – sie kollidieren per Hitbox';
       } else {
         dom.rollBtnLabel.textContent = mode === 'dragging' ? 'Wurf im Gange …' : mode === 'flying' ? 'Würfel fliegt …' : 'Zufällig werfen';
+        dom.rollBtn.title = 'Würfel automatisch mit zufälligem Stoß werfen';
       }
-      dom.rollBtn.title = custom
-        ? 'Alle Würfel gleichzeitig werfen – sie kollidieren per Hitbox'
-        : 'Würfel automatisch mit zufälligem Stoß werfen';
 
-      if (custom) {
+      if (cup) {
+        dom.stageHintText.textContent = mode === 'flying'
+          ? 'Becher schüttelt …'
+          : cupNoRolls ? 'Neuer Zug nötig' : 'Becher ziehen · Klick hält fest';
+      } else if (custom) {
         dom.stageHintText.textContent = mode === 'dragging'
           ? 'Loslassen zum Schleudern'
           : mode === 'flying'
@@ -394,16 +527,26 @@
       this.syncPicker();
       this.syncModeSwitch();
       this.syncPoolControls();
+      if (cup) this.updateCupPanel();
       if (busy) this.widget.renderWidgetBusy(mode);
       else this.widget.syncWidgetButton('idle');
       this.widget.syncResultExportButton();
 
       if (busy) {
         dom.resultCard.dataset.state = 'rolling';
-        dom.resultBadge.textContent = custom ? 'Custom' : DICE[state.dieType].label;
+        dom.resultBadge.textContent = cup ? 'Becher' : custom ? 'Custom' : DICE[state.dieType].label;
         dom.resultNumber.textContent = '…';
         dom.resultNumber.classList.remove('is-wide');
-        if (custom) {
+        if (cup) {
+          dom.resultTitle.textContent = 'Becher wird geschüttelt …';
+          dom.resultSub.textContent = 'Die Würfel fallen aus dem Becher auf die Matte.';
+          dom.poolResults.hidden = true;
+          dom.poolResults.innerHTML = '';
+          this.cupResultShown = false;
+          const max = Math.max(1, cs ? Rules.poolMaxTotal(cs.pool) : 1);
+          this.fillMeter(Math.min(max, 20));
+          this.setMeter(0, 'rolling', max);
+        } else if (custom) {
           dom.resultTitle.textContent = mode === 'dragging' ? 'Wurf im Gange' : 'Pool rollt …';
           dom.resultSub.textContent = mode === 'dragging'
             ? 'Kreis ihn für mehr Tempo – dann loslassen.'
@@ -411,13 +554,14 @@
           dom.poolResults.hidden = true;
           dom.poolResults.innerHTML = '';
           this.buildCustomMeter();
+          this.setMeter(0, 'rolling');
         } else {
           dom.resultTitle.textContent = mode === 'dragging' ? 'Wurf im Gange' : 'Der Würfel fliegt …';
           dom.resultSub.textContent = mode === 'dragging'
             ? 'Kreis ihn für mehr Tempo – dann loslassen.'
             : 'Die Physik entscheidet, wo er liegen bleibt.';
+          this.setMeter(0, 'rolling');
         }
-        this.setMeter(0, 'rolling');
         dom.stageFrame.classList.remove('fx-crit', 'fx-fail');
       }
     }

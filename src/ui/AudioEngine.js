@@ -116,6 +116,20 @@
       src.start(now, Math.random() * 0.6, dur + 0.05);
     }
 
+    playCupRattle(intensity) {
+      const ctx = this.ensureAudio();
+      if (!ctx) return;
+      const a = clamp(intensity || 0, 0, 1);
+      const now = ctx.currentTime + 0.005;
+      this.scheduleNoise(ctx, now, {
+        dur: 0.035 + a * 0.02,
+        freq: 850 + a * 850,
+        q: 0.9,
+        gain: 0.022 + a * 0.04
+      });
+      this.scheduleThud(ctx, now, 0.018 + a * 0.035, 118 + a * 42, 0.055);
+    }
+
     playImpactSound(strength, kind) {
       const ctx = this.ensureAudio();
       if (!ctx) return;

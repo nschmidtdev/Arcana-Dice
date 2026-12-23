@@ -21,6 +21,7 @@
         <div class="mode-switch" role="group" aria-label="Wurfmodus">
           <button class="mode-btn" id="modeSingle" type="button" data-ui-mode="single" aria-pressed="true" title="Einzelwurf: einen Würfeltyp wählen und werfen">Einzel</button>
           <button class="mode-btn" id="modeCustom" type="button" data-ui-mode="custom" aria-pressed="false" title="Custom-Pool: mehrere Würfel mit Hitbox-Kollisionen">Custom</button>
+          <button class="mode-btn" id="modeCup" type="button" data-ui-mode="cup" aria-pressed="false" title="Becher/Kniffel: Würfel schütteln, einzelne halten und neu werfen">Becher</button>
         </div>
       </header>
 
@@ -66,6 +67,17 @@
           <button class="pool-preset" type="button" data-preset="duo" title="W20 plus zwei W6">W20 + 2×W6</button>
           <button class="pool-preset" type="button" data-preset="tour" title="Alle sieben Würfelarten einmal">W4–W100</button>
         </div>
+      </div>
+
+      <div class="cup-panel" id="cupPanel" hidden>
+        <div class="cup-head">
+          <span class="eyebrow">Becher · Kniffel</span>
+          <span class="cup-head-tools">
+            <span class="cup-rolls" id="cupRolls">3/3 Würfe übrig</span>
+            <button class="cup-new-turn" id="cupNewTurnBtn" type="button" hidden title="Neuen Zug starten: alle Würfe zurück, Halten aufheben">Neuer Zug</button>
+          </span>
+        </div>
+        <p class="cup-info" id="cupInfo">5d6 · Klick auf einen Würfel hält ihn fest.</p>
       </div>
 
       <div class="intro">
@@ -218,6 +230,8 @@
 
   <script src="./three.min.js"></script>
   <script src="./src/core/Rules.js"></script>
+  <script src="./src/core/CupInterior.js"></script>
+  <script src="./src/core/CupState.js"></script>
   <script src="./src/core/AppState.js"></script>
   <script src="./src/core/EventBus.js"></script>
   <script src="./src/ui/AudioEngine.js"></script>
@@ -225,6 +239,7 @@
   <script src="./src/dice/DiceCatalog.js"></script>
   <script src="./src/scene/MatTexture.js"></script>
   <script src="./src/scene/PoolSystem.js"></script>
+  <script src="./src/scene/CupSystem.js"></script>
   <script src="./src/scene/DragController.js"></script>
   <script src="./src/scene/ResultExporter.js"></script>
   <script src="./src/scene/TrayScene.js"></script>

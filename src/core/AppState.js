@@ -19,6 +19,10 @@
         history: Rules.blankHistory(),
         last: Rules.blankLast(),
         custom: Rules.defaultCustom(),
+        cup: {
+          pool: Object.assign(Rules.blankPool(), Rules.parsePoolSpec('5d6') || {}),
+          rolls: 3
+        },
         soundOn: true,
         mode: 'idle' // idle | dragging | flying
       };
@@ -61,7 +65,7 @@
 
         if (typeof saved.dieType === 'string' && DICE[saved.dieType]) state.dieType = saved.dieType;
         if (typeof saved.soundOn === 'boolean') state.soundOn = saved.soundOn;
-        if (saved.uiMode === 'custom' || saved.uiMode === 'single') state.uiMode = saved.uiMode;
+        if (saved.uiMode === 'custom' || saved.uiMode === 'single' || saved.uiMode === 'cup') state.uiMode = saved.uiMode;
 
         DICE_ORDER.forEach((type) => {
           const max = DICE[type].max;
@@ -103,6 +107,14 @@
             state.custom.stats = { rolls, sum, best };
           }
         }
+
+        const scup = saved.cup;
+        if (scup && typeof scup === 'object') {
+          const parsedCupPool = Rules.parsePoolSpec(scup.pool);
+          if (parsedCupPool && Rules.poolSize(parsedCupPool) > 0) state.cup.pool = parsedCupPool;
+          const rolls = Number(scup.rolls);
+          if (Number.isInteger(rolls) && rolls >= 1 && rolls <= 10) state.cup.rolls = rolls;
+        }
       } catch (_) { /* localStorage can be unavailable on file:// – that's fine */ }
     }
 
@@ -117,7 +129,8 @@
           stats: state.stats,
           history: state.history,
           last: state.last,
-          custom: state.custom
+          custom: state.custom,
+          cup: state.cup
         }));
       } catch (_) { /* ignore */ }
     }

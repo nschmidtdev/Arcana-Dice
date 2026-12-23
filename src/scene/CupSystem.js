@@ -1,0 +1,853 @@
+/*
+ * Arcana Dice Tray – 3D dice cup: visible interior particles, manual drag
+ * shaking, automatic shake and pour animation, hold markers.
+ * The interior is a lightweight sphere-in-cone simulation (CupInterior), not a
+ * full rigid-body simulation.
+ */
+(function (global) {
+  'use strict';
+  // @ts-check
+
+  const Arcana = global.Arcana = global.Arcana || {};
+  const Rules = Arcana.Rules;
+  const { TAU, clamp, easeOutCubic, randFloat, reducedMotion } = Rules;
+
+  const CUP_HEIGHT = 1.04;
+  const CUP_RADIUS_TOP = 0.72;
+  const CUP_RADIUS_BOTTOM = 0.54;
+  const CUP_WALL = 0.045;
+  const CUP_INNER_TOP = CUP_RADIUS_TOP - CUP_WALL;
+  const CUP_INNER_BOTTOM = CUP_RADIUS_BOTTOM - CUP_WALL;
+  const CUP_FLOOR_LOCAL_Y = -CUP_HEIGHT / 2 + 0.055;
+  const CUP_INNER_HEIGHT = (CUP_HEIGHT / 2 - 0.02) - CUP_FLOOR_LOCAL_Y;
+  const INTERIOR_DIE_SCALE = 0.52;
+  const POUR_ANGLE = 1.18;
+
+  class CupSystem {
+    constructor(stage) {
+      this.stage = stage;
+      this.phase = 'idle'; // idle | drag | shake | pour | return
+      this.pendingIndices = [];
+      this.shakeStart = 0;
+      this.shakeDuration = 680;
+      this.pourStartAt = 0;
+      this.pourDuration = 500;
+      this.returnStartAt = 0;
+      this.returnDuration = 420;
+      this.poured = false;
+      this.cupBaseY = CUP_HEIGHT / 2;
+
+      this.dragActive = false;
+      this.dragMoved = false;
+      this.dragTarget = new THREE.Vector3(-1.5, 0, -1.5);
+      this.dragVelX = 0;
+      this.dragVelZ = 0;
+      this.lastDragMoveAt = 0;
+      this.lastDragDirX = 0;
+      this.lastDragDirZ = 1;
+
+      this.basePos = new THREE.Vector3(-1.3, 0, -1.3);
+      this.pourFrom = new THREE.Vector3(-1.3, this.cupBaseY + 0.16, -1.3);
+      this.pourPos = new THREE.Vector3(-1.0, this.cupBaseY + 0.22, -1.0);
+      this.pourDir = new THREE.Vector3(1, 0, 1).normalize();
+      this.dir = new THREE.Vector3(1, 0, 1).normalize();
+      this._basePosePos = new THREE.Vector3();
+      this._pourAxis = new THREE.Vector3(1, 0, 0);
+      this._pourQuat = new THREE.Quaternion();
+      this._pourStartQuat = new THREE.Quaternion();
+      this._identityQ = new THREE.Quaternion();
+      this._euler = new THREE.Euler();
+      this._tmpV = new THREE.Vector3();
+      this._tmpV2 = new THREE.Vector3();
+      this._spinQ = new THREE.Quaternion();
+      this._wobbleQ = new THREE.Quaternion();
+      this._lastRattleAt = 0;
+
+      if (!Arcana.CupInterior) throw new Error('CupInterior ist nicht geladen.');
+      this.interior = new Arcana.CupInterior({
+        topR: CUP_INNER_TOP,
+        bottomR: CUP_INNER_BOTTOM,
+        height: CUP_INNER_HEIGHT,
+        gravity: 9.5,
+        airDamping: 0.35,
+        wallRestitution: 0.48,
+        floorRestitution: 0.38,
+        maxSpeed: 6.0
+      });
+
+      this.initMeshes();
+      this.layout();
+      this.resetPose();
+    }
+
+    initMeshes() {
+      const scene = this.stage.scene;
+
+      this.group = new THREE.Group();
+      this.group.name = 'arcana-cup';
+      scene.add(this.group);
+
+      this.bodyMat = new THREE.MeshPhysicalMaterial({
+        color: 0x4a1929,
+        roughness: 0.4,
+        metalness: 0.22,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.3,
+        envMapIntensity: 1.0,
+        transparent: true,
+        opacity: 0.56,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      this.bottomMat = new THREE.MeshStandardMaterial({
+        color: 0x24101a,
+        roughness: 0.68,
+        metalness: 0.16
+      });
+      this.trimMat = new THREE.MeshStandardMaterial({
+        color: 0xe3b06a,
+        roughness: 0.28,
+        metalness: 0.84,
+        emissive: 0x3c220b,
+        emissiveIntensity: 0.3,
+        envMapIntensity: 1.0
+      });
+      this.handleMat = new THREE.MeshStandardMaterial({
+        color: 0x3b1624,
+        roughness: 0.5,
+        metalness: 0.18
+      });
+
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(CUP_RADIUS_TOP, CUP_RADIUS_BOTTOM, CUP_HEIGHT, 48, 1, true),
+        this.bodyMat
+      );
+      body.castShadow = true;
+      body.receiveShadow = false;
+      body.renderOrder = 4;
+      this.group.add(body);
+      this.body = body;
+
+      const bottom = new THREE.Mesh(
+        new THREE.CylinderGeometry(CUP_RADIUS_BOTTOM, CUP_RADIUS_BOTTOM, 0.05, 44),
+        this.bottomMat
+      );
+      bottom.position.y = -CUP_HEIGHT / 2 + 0.025;
+      bottom.receiveShadow = true;
+      this.group.add(bottom);
+
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(CUP_RADIUS_TOP, 0.042, 12, 56),
+        this.trimMat
+      );
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = CUP_HEIGHT / 2;
+      this.group.add(rim);
+
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(CUP_RADIUS_BOTTOM + 0.016, 0.026, 10, 48),
+        this.trimMat
+      );
+      band.rotation.x = Math.PI / 2;
+      band.position.y = -CUP_HEIGHT / 2 + 0.13;
+      this.group.add(band);
+
+      const foot = new THREE.Mesh(
+        new THREE.TorusGeometry(CUP_RADIUS_BOTTOM - 0.01, 0.018, 8, 44),
+        this.handleMat
+      );
+      foot.rotation.x = Math.PI / 2;
+      foot.position.y = -CUP_HEIGHT / 2 + 0.028;
+      this.group.add(foot);
+
+      const emblem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.105, 0),
+        this.trimMat
+      );
+      emblem.position.set(0, -0.06, 0.632);
+      emblem.scale.set(1, 1.18, 0.28);
+      this.group.add(emblem);
+
+      const handle = new THREE.Mesh(
+        new THREE.TorusGeometry(0.175, 0.044, 10, 32),
+        this.handleMat
+      );
+      handle.position.set(CUP_RADIUS_TOP + 0.085, 0.015, 0);
+      handle.castShadow = true;
+      this.group.add(handle);
+
+      const handleGrip = new THREE.Mesh(
+        new THREE.TorusGeometry(0.175, 0.014, 8, 32),
+        this.trimMat
+      );
+      handleGrip.position.copy(handle.position);
+      handleGrip.position.x += 0.006;
+      handleGrip.scale.setScalar(1.08);
+      this.group.add(handleGrip);
+
+      this.hitMeshes = [body, bottom, rim, handle];
+
+      this.heldGroup = new THREE.Group();
+      this.heldGroup.name = 'arcana-cup-held';
+      scene.add(this.heldGroup);
+      this.heldRingGeo = new THREE.RingGeometry(1.12, 1.32, 56);
+      this.heldRingMat = new THREE.MeshBasicMaterial({
+        color: 0xffd486,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false
+      });
+      this.heldRings = [];
+    }
+
+    layout() {
+      const bounds = this.stage.bounds;
+      const margin = CUP_RADIUS_TOP + 0.12;
+      this.basePos.set(-(bounds.x - margin), 0, -(bounds.z - margin));
+      this.dir.set(-this.basePos.x, 0, -this.basePos.z);
+      if (this.dir.lengthSq() < 1e-6) this.dir.set(1, 0, 1);
+      this.dir.normalize();
+      this._basePosePos.set(this.basePos.x, this.cupBaseY, this.basePos.z);
+      if (this.phase === 'idle') this.resetPose();
+    }
+
+    setVisible(visible) {
+      this.group.visible = !!visible;
+      if (!visible) {
+        this.cancel();
+      } else {
+        this.syncHeldRings();
+      }
+    }
+
+    cancel() {
+      this.phase = 'idle';
+      this.pendingIndices = [];
+      this.dragActive = false;
+      this.poured = false;
+      if (this.interior) this.interior.clear();
+      const pool = this.stage.pool;
+      if (pool && pool.poolDice) {
+        pool.poolDice.forEach((d) => {
+          d.inCup = false;
+          d.settleAnim = null;
+          d.mesh.visible = true;
+          d.mesh.scale.setScalar(1);
+        });
+      }
+      this.resetPose();
+    }
+
+    resetPose() {
+      this.phase = 'idle';
+      this.group.position.copy(this._basePosePos);
+      this.group.quaternion.copy(this._identityQ);
+      this.group.visible = this.stage.uiMode === 'cup';
+    }
+
+    isAnimating() {
+      return this.phase === 'shake' || this.phase === 'pour';
+    }
+
+    isDraggingCup() {
+      return this.phase === 'drag';
+    }
+
+    hitTest(raycaster, clientX, clientY, camera, canvas) {
+      if (!this.group.visible) return false;
+      this.group.updateMatrixWorld(true);
+      if (raycaster.intersectObjects(this.hitMeshes, false).length > 0) return true;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+      const center = this._tmpV.set(0, 0, 0).applyMatrix4(this.group.matrixWorld).project(camera);
+      const sx = rect.left + (center.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-center.y * 0.5 + 0.5) * rect.height;
+      const pxPerWorld = rect.width / (camera.right - camera.left);
+      const hitR = Math.max(34, CUP_RADIUS_TOP * 1.1 * pxPerWorld);
+      return Math.hypot(clientX - sx, clientY - sy) <= hitR;
+    }
+
+    setHeldFlags(held) {
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return;
+      pool.poolDice.forEach((d, i) => {
+        d.cupHeld = !!(held && held[i]);
+      });
+      this.syncHeldRings();
+    }
+
+    ensureHeldRings() {
+      const pool = this.stage.pool;
+      const count = pool && pool.poolDice ? pool.poolDice.length : 0;
+      while (this.heldRings.length > count) {
+        const ring = this.heldRings.pop();
+        this.heldGroup.remove(ring);
+      }
+      while (this.heldRings.length < count) {
+        const ring = new THREE.Mesh(this.heldRingGeo, this.heldRingMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.028;
+        ring.renderOrder = 1;
+        ring.visible = false;
+        this.heldGroup.add(ring);
+        this.heldRings.push(ring);
+      }
+    }
+
+    syncHeldRings() {
+      this.ensureHeldRings();
+      const pool = this.stage.pool;
+      const visible = this.stage.uiMode === 'cup';
+      if (!pool || !pool.poolDice) return;
+      for (let i = 0; i < this.heldRings.length; i++) {
+        const ring = this.heldRings[i];
+        const d = pool.poolDice[i];
+        const show = visible && !!d && !!d.cupHeld && !d.inCup && d.mesh.visible !== false;
+        ring.visible = show;
+        if (show) {
+          ring.position.set(d.mesh.position.x, 0.028, d.mesh.position.z);
+          ring.scale.setScalar(d.R);
+        }
+      }
+      if (reducedMotion) {
+        this.heldRingMat.opacity = 0.72;
+      } else {
+        this.heldRingMat.opacity = 0.64 + 0.14 * Math.sin(performance.now() * 0.004);
+      }
+    }
+
+    interiorRadiusForDie(d) {
+      return Math.max(0.04, d.R * INTERIOR_DIE_SCALE * 0.74);
+    }
+
+    spawnInteriorDef(idx, d, k, count) {
+      const r = this.interiorRadiusForDie(d);
+      const total = Math.max(1, count);
+      const t = total > 1 ? k / (total - 1) : 0.4;
+      const usable = Math.max(0, this.interior.height - 2 * r);
+      const y = r + usable * (0.08 + 0.55 * t);
+      const maxR = Math.max(0.02, this.interior.radiusAt(y) - r);
+      const ring = maxR * (0.42 + 0.34 * (((k * 3) % 5) / 4));
+      const a = k * 2.399963 + 0.65;
+      return {
+        id: idx,
+        r,
+        x: Math.cos(a) * ring,
+        y,
+        z: Math.sin(a) * ring,
+        vx: 0,
+        vy: 0,
+        vz: 0
+      };
+    }
+
+    _prepareInterior(indices, keepExisting) {
+      const pool = this.stage.pool;
+      const prev = {};
+      if (keepExisting) {
+        this.interior.getParticles().forEach((p) => { prev[p.id] = p; });
+      }
+      const defs = [];
+      indices.forEach((idx, k) => {
+        const d = pool.poolDice[idx];
+        if (!d) return;
+        const r = this.interiorRadiusForDie(d);
+        const old = keepExisting ? prev[idx] : null;
+        if (old) {
+          defs.push({
+            id: idx,
+            r,
+            x: old.x,
+            y: old.y,
+            z: old.z,
+            vx: old.vx,
+            vy: old.vy,
+            vz: old.vz
+          });
+        } else {
+          defs.push(this.spawnInteriorDef(idx, d, k, indices.length));
+        }
+      });
+      this.interior.reset(defs);
+      pool.poolDice.forEach((d, i) => {
+        const inside = indices.indexOf(i) !== -1;
+        if (inside) {
+          d.inCup = true;
+          d.settleAnim = null;
+          if (d.physics && d.physics.isActive()) d.physics.holdAt(d.physics.body.p, d.physics.body.q);
+          d.mesh.visible = true;
+          d.mesh.scale.setScalar(INTERIOR_DIE_SCALE);
+          if (!d.cupSpinQ) d.cupSpinQ = new THREE.Quaternion();
+        } else if (d.inCup) {
+          d.inCup = false;
+          d.mesh.scale.setScalar(1);
+          d.mesh.visible = true;
+        }
+      });
+      this._syncInteriorMeshes(0);
+    }
+
+    _syncInteriorMeshes(dt) {
+      const pool = this.stage.pool;
+      if (!pool || !pool.poolDice) return;
+      const group = this.group;
+      const particles = this.interior.particles;
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const d = pool.poolDice[p.id];
+        if (!d || !d.inCup) continue;
+        this._tmpV.set(p.x, CUP_FLOOR_LOCAL_Y + p.y, p.z)
+          .applyQuaternion(group.quaternion)
+          .add(group.position);
+        d.mesh.position.copy(this._tmpV);
+        if (!d.cupSpinQ) d.cupSpinQ = new THREE.Quaternion();
+        const speed = Math.hypot(p.vx, p.vy, p.vz);
+        if (dt > 0 && speed > 0.015) {
+          this._tmpV2.set(p.vz, p.vx * 0.35 + p.vy * 0.25 + 0.4, -p.vx);
+          if (this._tmpV2.lengthSq() < 1e-6) this._tmpV2.set(1, 0.4, 0.2);
+          this._tmpV2.normalize();
+          const angle = Math.min(0.6, speed * dt * 4.6);
+          this._spinQ.setFromAxisAngle(this._tmpV2, angle);
+          d.cupSpinQ.premultiply(this._spinQ).normalize();
+        }
+        d.mesh.quaternion.copy(group.quaternion).multiply(d.cupSpinQ).normalize();
+        d.physics.body.p.copy(d.mesh.position);
+        d.physics.body.q.copy(d.mesh.quaternion);
+      }
+    }
+
+    _handleRattle() {
+      const impact = this.interior.consumeImpact();
+      if (impact <= 0.75) return;
+      const hook = this.stage.hooks && this.stage.hooks.onCupRattle;
+      if (typeof hook !== 'function') return;
+      const now = performance.now();
+      if (now - this._lastRattleAt < 75) return;
+      this._lastRattleAt = now;
+      hook(clamp(impact / 3.2, 0.05, 1));
+    }
+
+    placeAllInCup() {
+      const pool = this.stage.pool;
+      this.phase = 'idle';
+      this.dragActive = false;
+      this.poured = false;
+      if (!pool || !pool.poolDice) {
+        this.resetPose();
+        return;
+      }
+      this.resetPose();
+      const indices = pool.poolDice.map((_, i) => i);
+      const defs = [];
+      const n = pool.poolDice.length;
+      pool.poolDice.forEach((d, i) => {
+        d.inCup = true;
+        d.settleAnim = null;
+        d.mesh.visible = true;
+        d.mesh.scale.setScalar(INTERIOR_DIE_SCALE);
+        if (!d.cupSpinQ) d.cupSpinQ = new THREE.Quaternion();
+        d.cupSpinQ.setFromEuler(new THREE.Euler(
+          (randFloat() - 0.5) * 1.4,
+          randFloat() * TAU,
+          (randFloat() - 0.5) * 1.4
+        ));
+        if (d.physics && d.physics.isActive()) d.physics.holdAt(d.physics.body.p, d.physics.body.q);
+        defs.push(this.spawnInteriorDef(i, d, i, n));
+      });
+      this.interior.reset(defs);
+      this._syncInteriorMeshes(0);
+      this.syncHeldRings();
+    }
+
+    placeOnMat() {
+      this.phase = 'idle';
+      this.dragActive = false;
+      this.poured = false;
+      this.interior.clear();
+      const pool = this.stage.pool;
+      if (pool && pool.poolDice) {
+        pool.poolDice.forEach((d) => {
+          d.inCup = false;
+          d.settleAnim = null;
+          d.mesh.visible = true;
+          d.mesh.scale.setScalar(1);
+          d.mesh.position.copy(d.physics.body.p);
+          d.mesh.quaternion.copy(d.physics.body.q);
+        });
+      }
+      this.resetPose();
+      this.syncHeldRings();
+    }
+
+    startShake(indices) {
+      const stage = this.stage;
+      if (stage.uiMode !== 'cup') return false;
+      if (this.phase === 'shake' || this.phase === 'pour' || this.phase === 'drag') return false;
+      const pool = stage.pool;
+      if (!pool || !Array.isArray(indices)) return false;
+      const now = performance.now();
+      if (this.phase === 'return') {
+        this.phase = 'idle';
+        this.resetPose();
+      }
+      this.layout();
+      const pending = indices.filter((i) => !!pool.poolDice[i]);
+      this._prepareInterior(pending, true);
+      pool.poolDice.forEach((d, i) => {
+        if (pending.indexOf(i) === -1 && d.inCup) {
+          d.inCup = false;
+          d.mesh.scale.setScalar(1);
+          d.mesh.visible = true;
+        }
+      });
+      pool.poolRollActive = false;
+      pool.poolHardStop = false;
+      pool.poolHoverIndex = -1;
+      stage.drag.hoveringDie = false;
+      stage.dom.canvas.style.cursor = 'default';
+      this.pendingIndices = pending;
+      this.dragActive = false;
+      this.poured = false;
+      this.phase = 'shake';
+      this.shakeStart = now;
+      this.shakeDuration = reducedMotion ? 280 : 680;
+      this.pourDuration = reducedMotion ? 220 : 500;
+      this.returnDuration = reducedMotion ? 180 : 420;
+      this.syncHeldRings();
+      return true;
+    }
+
+    startManualShake(indices) {
+      const stage = this.stage;
+      if (stage.uiMode !== 'cup') return false;
+      if (this.phase === 'shake' || this.phase === 'pour' || this.phase === 'drag') return false;
+      const pool = stage.pool;
+      if (!pool || !Array.isArray(indices)) return false;
+      const now = performance.now();
+      if (this.phase !== 'return') {
+        this.phase = 'idle';
+        this.resetPose();
+        this.layout();
+      } else {
+        this.phase = 'idle';
+      }
+      const pending = indices.filter((i) => !!pool.poolDice[i]);
+      this._prepareInterior(pending, true);
+      pool.poolDice.forEach((d, i) => {
+        if (pending.indexOf(i) === -1 && d.inCup) {
+          d.inCup = false;
+          d.mesh.scale.setScalar(1);
+          d.mesh.visible = true;
+        }
+      });
+      pool.poolRollActive = false;
+      pool.poolHardStop = false;
+      pool.poolHoverIndex = -1;
+      stage.drag.hoveringDie = false;
+      stage.dom.canvas.style.cursor = 'grabbing';
+      this.pendingIndices = pending;
+      this.phase = 'drag';
+      this.dragActive = true;
+      this.dragMoved = false;
+      this.dragVelX = 0;
+      this.dragVelZ = 0;
+      this.lastDragDirX = this.dir.x;
+      this.lastDragDirZ = this.dir.z;
+      this.dragTarget.set(this.group.position.x, 0, this.group.position.z);
+      this.lastDragMoveAt = now;
+      this.poured = false;
+      this.pourDuration = reducedMotion ? 220 : 500;
+      this.returnDuration = reducedMotion ? 180 : 420;
+      this.syncHeldRings();
+      return true;
+    }
+
+    setDragTarget(x, z) {
+      if (this.phase !== 'drag') return;
+      const bounds = this.stage.bounds;
+      const margin = CUP_RADIUS_TOP * 0.86;
+      const nx = clamp(x, -(bounds.x - margin), bounds.x - margin);
+      const nz = clamp(z, -(bounds.z - margin), bounds.z - margin);
+      if (Math.hypot(nx - this.dragTarget.x, nz - this.dragTarget.z) > 0.002) {
+        this.dragMoved = true;
+        this.lastDragMoveAt = performance.now();
+      }
+      this.dragTarget.set(nx, 0, nz);
+    }
+
+    _startPour(now, fromPos, dirX, dirZ) {
+      this.phase = 'pour';
+      this.pourStartAt = now;
+      this.poured = false;
+      this.dragActive = false;
+      this.pourFrom.copy(fromPos);
+      let dx = dirX;
+      let dz = dirZ;
+      let dl = Math.hypot(dx, dz);
+      if (dl < 1e-4) {
+        dx = -fromPos.x;
+        dz = -fromPos.z;
+        dl = Math.hypot(dx, dz);
+      }
+      if (dl < 1e-4) {
+        dx = 0;
+        dz = 1;
+        dl = 1;
+      }
+      this.pourDir.set(dx / dl, 0, dz / dl);
+      this._pourAxis.set(this.pourDir.z, 0, -this.pourDir.x);
+      if (this._pourAxis.lengthSq() < 1e-6) this._pourAxis.set(1, 0, 0);
+      this._pourAxis.normalize();
+      this._pourQuat.setFromAxisAngle(this._pourAxis, POUR_ANGLE);
+      this._pourStartQuat.copy(this.group.quaternion);
+      const bounds = this.stage.bounds;
+      const pad = 0.56;
+      const px = clamp(fromPos.x + this.pourDir.x * 0.30, -(bounds.x - pad), bounds.x - pad);
+      const pz = clamp(fromPos.z + this.pourDir.z * 0.30, -(bounds.z - pad), bounds.z - pad);
+      this.pourPos.set(px, this.cupBaseY + 0.22, pz);
+    }
+
+    beginPourAfterShake(now) {
+      const from = this._tmpV.set(this.basePos.x, this.cupBaseY + 0.16, this.basePos.z).clone();
+      this._startPour(now, from, this.dir.x, this.dir.z);
+    }
+
+    releaseManualShake() {
+      if (this.phase !== 'drag') return false;
+      const now = performance.now();
+      this.dragActive = false;
+      const from = this.group.position.clone();
+      let dx = -from.x;
+      let dz = -from.z;
+      if (Math.hypot(dx, dz) < 0.22) {
+        dx = this.lastDragDirX;
+        dz = this.lastDragDirZ;
+      }
+      this._startPour(now, from, dx, dz);
+      return true;
+    }
+
+    launchFromCup(now) {
+      const stage = this.stage;
+      const pool = stage.pool;
+      const bounds = stage.bounds;
+      const openingLocal = this._tmpV.set(0, CUP_HEIGHT / 2, 0).applyQuaternion(this.group.quaternion);
+      const opening = new THREE.Vector3(
+        this.group.position.x + openingLocal.x,
+        this.group.position.y + openingLocal.y,
+        this.group.position.z + openingLocal.z
+      );
+      const baseAngle = Math.atan2(this.pourDir.z, this.pourDir.x);
+      const MAX_SPIN = stage.consts.MAX_SPIN;
+      this.pendingIndices.forEach((idx) => {
+        const d = pool.poolDice[idx];
+        if (!d) return;
+        const spreadAngle = baseAngle + (randFloat() - 0.5) * 1.15;
+        const speed = 3.1 + randFloat() * 2.1;
+        const spreadR = randFloat() * 0.16;
+        const sa = randFloat() * TAU;
+        const limX = Math.max(0.1, bounds.x - d.R * 0.85);
+        const limZ = Math.max(0.1, bounds.z - d.R * 0.85);
+        const p = new THREE.Vector3(
+          clamp(opening.x + Math.cos(sa) * spreadR, -limX, limX),
+          Math.max(d.inradius + 0.22, opening.y + randFloat() * 0.14),
+          clamp(opening.z + Math.sin(sa) * spreadR, -limZ, limZ)
+        );
+        const v = new THREE.Vector3(
+          Math.cos(spreadAngle) * speed,
+          1.35 + randFloat() * 1.65,
+          Math.sin(spreadAngle) * speed
+        );
+        const q = d.physics.body.q.clone();
+        const spinBase = 3.0 + speed * 0.8;
+        const w = new THREE.Vector3(
+          (v.z / d.R) * 0.35 + (randFloat() * 2 - 1) * spinBase,
+          (randFloat() * 2 - 1) * spinBase * 1.2,
+          (-v.x / d.R) * 0.35 + (randFloat() * 2 - 1) * spinBase
+        );
+        if (w.length() > MAX_SPIN) w.setLength(MAX_SPIN);
+        d.inCup = false;
+        d.settleAnim = null;
+        d.mesh.scale.setScalar(1);
+        d.mesh.visible = true;
+        d.physics.launch(p, q, v, w, 0);
+        d.mesh.position.copy(p);
+        d.mesh.quaternion.copy(q);
+      });
+      this.interior.clear();
+      pool.poolRollActive = true;
+      pool.poolHardStop = false;
+      pool.poolRollStart = now;
+      pool.poolHoverIndex = -1;
+      stage.ringMesh.visible = false;
+      if (stage.hooks && typeof stage.hooks.onCupPour === 'function') stage.hooks.onCupPour();
+    }
+
+    updateDrag(dt, frameNow, elapsed) {
+      const prevX = this.group.position.x;
+      const prevZ = this.group.position.z;
+      const tx = this.dragTarget.x;
+      const tz = this.dragTarget.z;
+      const follow = 1 - Math.exp(-dt * 30);
+      const nx = prevX + (tx - prevX) * follow;
+      const nz = prevZ + (tz - prevZ) * follow;
+      const vx = dt > 1e-4 ? (nx - prevX) / dt : 0;
+      const vz = dt > 1e-4 ? (nz - prevZ) / dt : 0;
+      this.dragVelX += (vx - this.dragVelX) * Math.min(1, dt * 18);
+      this.dragVelZ += (vz - this.dragVelZ) * Math.min(1, dt * 18);
+      const speed = Math.hypot(this.dragVelX, this.dragVelZ);
+      if (speed > 0.25) {
+        this.lastDragDirX = this.dragVelX / speed;
+        this.lastDragDirZ = this.dragVelZ / speed;
+      }
+      this.group.position.set(nx, this.cupBaseY + 0.10, nz);
+
+      const intensity = clamp(speed / 7, 0, 1);
+      this._tmpV2.set(this.dragVelZ, 0, -this.dragVelX);
+      if (this._tmpV2.lengthSq() < 1e-6) this._tmpV2.set(this.dir.z, 0, -this.dir.x);
+      this._tmpV2.normalize();
+      this._spinQ.setFromAxisAngle(this._tmpV2, Math.min(0.30, speed * 0.018));
+      const t = elapsed;
+      this._euler.set(
+        Math.sin(t * 22) * 0.045 * intensity,
+        Math.sin(t * 17) * 0.05 * intensity,
+        Math.cos(t * 25) * 0.045 * intensity
+      );
+      this._wobbleQ.setFromEuler(this._euler);
+      this.group.quaternion.copy(this._spinQ).multiply(this._wobbleQ);
+
+      const amp = reducedMotion ? 0.42 : 1;
+      const swirl = Math.sin(frameNow * 0.028) * 14 * (0.35 + intensity);
+      this.interior.step(dt, {
+        ax: clamp(-this.dragVelX * 7.5, -60, 60) * amp + swirl,
+        az: clamp(-this.dragVelZ * 7.5, -60, 60) * amp + Math.cos(frameNow * 0.024) * 12 * (0.35 + intensity) * amp,
+        ay: (10 * intensity + Math.max(0, Math.sin(frameNow * 0.02)) * 9) * amp,
+        jitter: (10 + 55 * intensity) * amp
+      });
+      this._syncInteriorMeshes(dt);
+      this._handleRattle();
+
+      if (this.dragMoved && frameNow - this.lastDragMoveAt > (reducedMotion ? 320 : 650)) {
+        this.releaseManualShake();
+      }
+    }
+
+    update(dt, frameNow, elapsed) {
+      const visible = this.stage.uiMode === 'cup';
+      if (this.group.visible !== visible) this.group.visible = visible;
+      if (!visible) {
+        this.syncHeldRings();
+        return;
+      }
+      if (this.phase === 'idle') {
+        this.group.position.copy(this._basePosePos);
+        this.group.quaternion.copy(this._identityQ);
+        if (this.interior.particles.length) this._syncInteriorMeshes(0);
+        this.syncHeldRings();
+        return;
+      }
+      if (this.phase === 'drag') {
+        this.updateDrag(dt, frameNow, elapsed);
+        this.syncHeldRings();
+        return;
+      }
+      if (this.phase === 'shake') {
+        const t = (frameNow - this.shakeStart) / 1000;
+        const u = clamp((frameNow - this.shakeStart) / this.shakeDuration, 0, 1);
+        const decay = 1 - u * 0.2;
+        const lift = 0.10 + Math.abs(Math.sin(u * Math.PI)) * 0.08;
+        this.group.position.set(
+          this.basePos.x + Math.sin(t * 34) * 0.055 * decay,
+          this.cupBaseY + lift,
+          this.basePos.z + Math.cos(t * 29) * 0.05 * decay
+        );
+        this._euler.set(
+          Math.cos(t * 27) * 0.16 * decay,
+          t * 1.3,
+          Math.sin(t * 33) * 0.2 * decay
+        );
+        this.group.quaternion.setFromEuler(this._euler);
+        const env = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, u * 1.05));
+        const amp = reducedMotion ? 0.45 : 1;
+        this.interior.step(dt, {
+          ax: Math.sin(t * 36) * 58 * amp * env,
+          az: Math.cos(t * 31) * 58 * amp * env,
+          ay: Math.max(0, Math.sin(t * 24)) * 22 * amp * env,
+          jitter: 42 * amp * env
+        });
+        this._syncInteriorMeshes(dt);
+        this._handleRattle();
+        if (frameNow - this.shakeStart >= this.shakeDuration) {
+          this.beginPourAfterShake(frameNow);
+        }
+        this.syncHeldRings();
+        return;
+      }
+      if (this.phase === 'pour') {
+        const u = clamp((frameNow - this.pourStartAt) / this.pourDuration, 0, 1);
+        const e = easeOutCubic(u);
+        this.group.position.lerpVectors(this.pourFrom, this.pourPos, e);
+        this.group.position.y += Math.sin(e * Math.PI) * 0.07;
+        this.group.quaternion.copy(this._pourStartQuat).slerp(this._pourQuat, e);
+        if (!this.poured) {
+          this.interior.step(dt, { jitter: reducedMotion ? 4 : 12 });
+          this._syncInteriorMeshes(dt);
+        }
+        if (!this.poured && u >= 0.3) {
+          this.poured = true;
+          this.launchFromCup(frameNow);
+        }
+        if (u >= 1) {
+          if (!this.poured) {
+            this.poured = true;
+            this.launchFromCup(frameNow);
+          }
+          this.phase = 'return';
+          this.returnStartAt = frameNow;
+        }
+        this.syncHeldRings();
+        return;
+      }
+      if (this.phase === 'return') {
+        const u = clamp((frameNow - this.returnStartAt) / this.returnDuration, 0, 1);
+        const e = easeOutCubic(u);
+        this.group.position.lerpVectors(this.pourPos, this._basePosePos, e);
+        this.group.quaternion.copy(this._pourQuat).slerp(this._identityQ, e);
+        if (u >= 1) {
+          this.phase = 'idle';
+          this.resetPose();
+        }
+        this.syncHeldRings();
+        return;
+      }
+      void dt;
+      void elapsed;
+    }
+
+    getDebug() {
+      const pool = this.stage.pool;
+      const v = this.group.position.clone().project(this.stage.camera);
+      const rect = this.stage.dom.canvas.getBoundingClientRect();
+      const screen = {
+        x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-v.y * 0.5 + 0.5) * rect.height
+      };
+      return {
+        visible: this.group.visible,
+        phase: this.phase,
+        pendingIndices: this.pendingIndices.slice(),
+        position: this.group.position.toArray(),
+        quaternion: this.group.quaternion.toArray(),
+        screen,
+        heldCount: pool && pool.poolDice ? pool.poolDice.filter((d) => d.cupHeld).length : 0,
+        inCup: pool && pool.poolDice ? pool.poolDice.filter((d) => d.inCup).length : 0,
+        interior: this.interior.getParticles(),
+        interiorSettled: this.interior.isSettled()
+      };
+    }
+  }
+
+  Arcana.CupSystem = CupSystem;
+})(window);
