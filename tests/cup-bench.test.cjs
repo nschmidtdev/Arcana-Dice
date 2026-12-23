@@ -40,7 +40,44 @@ test('bench offers readable slots for up to 10 dice, all outside the tray playfi
   assert.equal(CupBench.layout(bounds, 0).positions.length, 0);
   assert.ok(CupBench.layout(bounds, 10).cols === 2);
   assert.ok(CupBench.layout(bounds, 5).cols === 1);
-  assert.ok(CupBench.scaleFor(0.55, CupBench.layout(bounds, 5)) > 0.4);
+  assert.ok(CupBench.scaleFor(0.55, CupBench.layout(bounds, 5)) > 1.0);
+});
+
+test('bench dice are larger than tray dice and 10 dice fit fully inside the bench', () => {
+  const trayScale = global.Arcana.Rules.CUP_TRAY_DIE_SCALE;
+  assert.equal(trayScale, 0.75);
+  const fullScale = CupBench.defaultScale(false);
+  const embedScale = CupBench.defaultScale(true);
+  assert.ok(fullScale >= 1.0 && fullScale <= 1.1, `full bench scale ${fullScale} must be >= 1.0`);
+  assert.ok(embedScale >= trayScale && embedScale <= 1.1, `embed bench scale ${embedScale} must be >= tray scale`);
+  assert.ok(CupBench.scaleFor(0.55, CupBench.layout(BOUNDS, 10)) >= 1.0, 'scaleFor must not cap bench dice at 0.62');
+
+  for (const [label, scale] of [['full', fullScale], ['embed', embedScale]]) {
+    for (let n = 1; n <= 10; n++) {
+      const layout = CupBench.layout(BOUNDS, n, { scale });
+      assert.equal(layout.positions.length, n);
+      assert.ok(Math.abs(layout.scale - scale) < 1e-9);
+      const footprint = CupBench.DIE_EXTENT * scale;
+      const half = footprint / 2;
+      assert.ok(layout.right - layout.left >= 2 * footprint, `${label} bench width must fit 2 dice`);
+      assert.ok(layout.zMax - layout.zMin >= 5 * footprint, `${label} bench height must fit 5 dice`);
+      const trim = 0.025;
+      for (let i = 0; i < n; i++) {
+        const p = layout.positions[i];
+        assert.ok(p.x - half >= layout.left + trim - 1e-6, `${label} n=${n} die ${i} overhangs left/frame`);
+        assert.ok(p.x + half <= layout.right - trim + 1e-6, `${label} n=${n} die ${i} overhangs right/frame`);
+        assert.ok(p.z - half >= layout.zMin + trim - 1e-6, `${label} n=${n} die ${i} overhangs top/frame`);
+        assert.ok(p.z + half <= layout.zMax - trim + 1e-6, `${label} n=${n} die ${i} overhangs bottom/frame`);
+        assert.ok(layout.scale >= trayScale, `${label} bench dice must never be smaller than tray dice`);
+        for (let j = i + 1; j < n; j++) {
+          const q = layout.positions[j];
+          const separatedX = Math.abs(p.x - q.x) >= footprint - 1e-6;
+          const separatedZ = Math.abs(p.z - q.z) >= footprint - 1e-6;
+          assert.ok(separatedX || separatedZ, `${label} n=${n} dice ${i}/${j} overlap`);
+        }
+      }
+    }
+  }
 });
 
 test('held die moves to an outside bench slot, stays there on the next roll, release and newTurn bring it back', () => {

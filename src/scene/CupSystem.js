@@ -248,11 +248,12 @@
     _updateBenchVisual() {
       if (!this.benchGroup) return;
       const bounds = this.stage.bounds;
-      const left = CupBench.left(bounds);
-      const right = CupBench.right(bounds);
+      const layout = CupBench.layout(bounds, 0);
+      const left = layout.left;
+      const right = layout.right;
       const width = right - left;
-      const padZMin = -bounds.z + 0.06;
-      const padZMax = bounds.z - 0.06;
+      const padZMin = layout.zMin;
+      const padZMax = layout.zMax;
       const depth = Math.max(0.2, padZMax - padZMin);
       const topY = CupBench.SURFACE_Y;
       const cx = (left + right) / 2;
@@ -379,7 +380,7 @@
     _benchTargetFor(d, slot, layout) {
       if (!slot) return null;
       const benchHitR = d.assetHitR || d.hitR || d.R * 0.8;
-      const scale = CupBench.scaleFor(benchHitR, layout, 0.62);
+      const scale = CupBench.scaleFor(benchHitR, layout);
       const base = d.baseScale || 1;
       const restH = Number.isFinite(d.benchRestHeight)
         ? d.benchRestHeight

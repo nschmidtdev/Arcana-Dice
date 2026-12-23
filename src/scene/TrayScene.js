@@ -457,9 +457,12 @@
         // Reserve side strips left (parked cup) and right (held-dice bench) of
         // the tray so all three parts stay visible in every viewport size.
         const leftStrip = Bench.CUP_STRIP_WIDTH;
-        const rightStrip = Bench.BENCH_STRIP_WIDTH;
+        const rightStrip = Bench.stripWidth(compact);
+        const benchHeight = Bench.metrics(Bench.defaultScale(compact)).height;
         const margin = compact ? 0.08 : 0.12;
-        const desiredWx = compact ? 1.65 : 1.75;
+        const benchMarginY = compact ? 0.10 : 0.12;
+        if (Hc < benchHeight / 2 + benchMarginY) Hc = benchHeight / 2 + benchMarginY;
+        const desiredWx = compact ? 1.55 : 1.65;
         const neededHalfW = desiredWx + WALL_T + (leftStrip + rightStrip) / 2 + margin;
         if (Hc * aspect < neededHalfW) Hc = neededHalfW / aspect;
         const halfW0 = Hc * aspect;
