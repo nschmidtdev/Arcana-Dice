@@ -225,21 +225,36 @@
     createDie(type, index, homePos, value, cupHeld) {
       const stage = this.stage;
       const assetD = stage.catalog.assets[type];
+      const baseScale = stage.uiMode === 'cup'
+        ? (Rules.CUP_TRAY_DIE_SCALE || 0.75)
+        : 1;
+      const scaled = baseScale !== 1;
+      const R = assetD.radius * baseScale;
+      const inradius = assetD.inradius * baseScale;
+      const hitR = assetD.hitR * baseScale;
+      const vertices = scaled
+        ? assetD.vertices.map((v) => new THREE.Vector3(v.x * baseScale, v.y * baseScale, v.z * baseScale))
+        : assetD.vertices;
       const mesh = new THREE.Mesh(assetD.geometry, stage.makePoolDieMaterial(assetD));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.renderOrder = 2;
+      mesh.scale.setScalar(baseScale);
       this.poolGroup.add(mesh);
       const d = {
         index,
         type,
         asset: assetD,
         mesh,
-        R: assetD.radius,
-        inradius: assetD.inradius,
-        hitR: assetD.hitR,
-        vertices: assetD.vertices,
+        R,
+        inradius,
+        hitR,
+        vertices,
         anchors: assetD.anchors,
+        assetRadius: assetD.radius,
+        assetHitR: assetD.hitR,
+        assetInradius: assetD.inradius,
+        baseScale,
         physics: null,
         settleAnim: null,
         hits: 0,
@@ -248,17 +263,17 @@
         inBench: false
       };
       d.physics = new DieBody({
-        vertices: assetD.vertices,
+        vertices,
         anchors: assetD.anchors,
-        R: assetD.radius,
-        inradius: assetD.inradius,
+        R,
+        inradius,
         onImpact: (strength, kind) => stage.handleImpact(strength, kind),
         onRest: (rest) => this.onDieRest(d, rest),
         onSubstep: () => this.resolvePeers(d)
       });
       d.physics.setBounds(stage.bounds.x, stage.bounds.z);
       const anchor = assetD.byValue.get(value) || assetD.byValue.get(assetD.cfg.start) || assetD.anchors[0];
-      const p = new THREE.Vector3(homePos.x, assetD.inradius, homePos.z);
+      const p = new THREE.Vector3(homePos.x, inradius, homePos.z);
       const q = DieMath.quaternionForAnchor(anchor);
       d.physics.holdAt(p, q);
       mesh.position.copy(p);
@@ -272,7 +287,7 @@
       const bounds = this.stage.bounds;
       const cupMode = this.stage.uiMode === 'cup';
       const cupArea = cupMode ? {
-        minX: -bounds.x + 1.22,
+        minX: Math.min(bounds.x - 0.35, -bounds.x + 1.95),
         maxX: bounds.x - 0.10,
         minZ: -bounds.z + 0.22,
         maxZ: bounds.z - 0.22

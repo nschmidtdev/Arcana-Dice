@@ -333,7 +333,7 @@
           d.inBench = false;
           d.settleAnim = null;
           d.mesh.visible = true;
-          d.mesh.scale.setScalar(1);
+          d.mesh.scale.setScalar(d.baseScale || 1);
         });
       }
       this._updateBenchVisual();
@@ -372,10 +372,12 @@
 
     _benchTargetFor(d, slot, layout) {
       if (!slot) return null;
-      const scale = CupBench.scaleFor(d.hitR || d.R * 0.8, layout, 0.62);
+      const benchHitR = d.assetHitR || d.hitR || d.R * 0.8;
+      const scale = CupBench.scaleFor(benchHitR, layout, 0.62);
+      const base = d.baseScale || 1;
       const restH = Number.isFinite(d.benchRestHeight)
         ? d.benchRestHeight
-        : Math.max(d.inradius, d.R * 0.5);
+        : (d.assetInradius || Math.max(d.inradius / base, d.R / base * 0.5));
       const y = CupBench.SURFACE_Y + restH * scale;
       const quat = d.benchQuat ? d.benchQuat.clone() : d.mesh.quaternion.clone();
       return {
@@ -451,12 +453,16 @@
         const existing = this.benchTransitions.get(i);
         if (shouldHold) {
           const slot = slotByIndex.get(i);
-          if (d.inCup) {
+          const wasInCup = d.inCup;
+          if (wasInCup) {
             this.interior.remove(i);
             d.inCup = false;
           }
           if (!d.inBench) {
-            d.benchRestHeight = Math.max(d.inradius, d.inCup ? d.inradius : d.mesh.position.y);
+            const base = d.baseScale || 1;
+            d.benchRestHeight = wasInCup
+              ? (d.assetInradius || d.inradius / base)
+              : Math.max(d.assetInradius || 0.001, d.mesh.position.y / base);
             d.benchQuat = d.mesh.quaternion.clone();
             d.inBench = true;
             d.settleAnim = null;
@@ -536,7 +542,7 @@
     }
 
     interiorRadiusForDie(d) {
-      return CupInterior.dieCollisionRadius(d.R);
+      return CupInterior.dieCollisionRadius(d.assetRadius || d.R);
     }
 
     spawnInteriorDef(idx, d, k, count) {
@@ -602,7 +608,7 @@
           if (!d.cupSpinQ) d.cupSpinQ = new THREE.Quaternion();
         } else if (d.inCup) {
           d.inCup = false;
-          d.mesh.scale.setScalar(1);
+          d.mesh.scale.setScalar(d.baseScale || 1);
           d.mesh.visible = true;
         }
       });
@@ -706,7 +712,10 @@
         pool.poolDice.forEach((d, i) => {
           if (d.cupHeld) {
             const slot = slotByIndex.get(i);
-            if (!Number.isFinite(d.benchRestHeight)) d.benchRestHeight = Math.max(d.inradius, d.mesh.position.y);
+            if (!Number.isFinite(d.benchRestHeight)) {
+              const base = d.baseScale || 1;
+              d.benchRestHeight = Math.max(d.assetInradius || 0.001, d.mesh.position.y / base);
+            }
             if (!d.benchQuat) d.benchQuat = d.mesh.quaternion.clone();
             const target = this._benchTargetFor(d, slot, layout);
             if (target) {
@@ -720,7 +729,7 @@
               }
             }
           } else {
-            d.mesh.scale.setScalar(1);
+            d.mesh.scale.setScalar(d.baseScale || 1);
             d.mesh.position.copy(d.physics.body.p);
             d.mesh.quaternion.copy(d.physics.body.q);
           }
@@ -746,7 +755,7 @@
       pool.poolDice.forEach((d, i) => {
         if (pending.indexOf(i) === -1 && d.inCup) {
           d.inCup = false;
-          d.mesh.scale.setScalar(1);
+          d.mesh.scale.setScalar(d.baseScale || 1);
           d.mesh.visible = true;
         }
       });
@@ -785,7 +794,7 @@
       pool.poolDice.forEach((d, i) => {
         if (pending.indexOf(i) === -1 && d.inCup) {
           d.inCup = false;
-          d.mesh.scale.setScalar(1);
+          d.mesh.scale.setScalar(d.baseScale || 1);
           d.mesh.visible = true;
         }
       });
@@ -917,7 +926,7 @@
         d.inCup = false;
         d.inBench = false;
         d.settleAnim = null;
-        d.mesh.scale.setScalar(1);
+        d.mesh.scale.setScalar(d.baseScale || 1);
         d.mesh.visible = true;
         d.physics.launch(p, q, v, w, 0);
         d.mesh.position.copy(p);
@@ -1143,7 +1152,9 @@
         held: !!d.cupHeld,
         position: d.mesh.position.toArray(),
         scale: d.mesh.scale.x,
-        value: d.physics && d.physics.body ? undefined : undefined
+        baseScale: d.baseScale,
+        assetRadius: d.assetRadius,
+        radius: d.R
       })) : [];
       return {
         visible: this.group.visible,

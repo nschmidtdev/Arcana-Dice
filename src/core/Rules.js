@@ -20,6 +20,9 @@
     d100: { id: 'd100', label: 'W100', max: 100, radius: 0.72, start: 100, meta: '100 Flächen · echte Physik · 1–100' }
   };
   const MAX_POOL = 10;
+  // Cup mode only: tray/pool dice (on the mat) are 25% smaller than the
+  // regular single/custom dice. Physics geometry scales by the same factor.
+  const CUP_TRAY_DIE_SCALE = 0.75;
   const POOL_PRESETS = [
     { id: 'marvel', label: 'Marvel · 3×W6', pool: { d6: 3 } },
     { id: 'duo', label: 'W20 + 2×W6', pool: { d20: 1, d6: 2 } },
@@ -33,6 +36,7 @@
     static DICE_ORDER = DICE_ORDER;
     static DICE = DICE;
     static MAX_POOL = MAX_POOL;
+    static CUP_TRAY_DIE_SCALE = CUP_TRAY_DIE_SCALE;
     static POOL_PRESETS = POOL_PRESETS;
     static URL_PARAMS = URL_PARAMS;
     static EMBED = EMBED;
