@@ -89,3 +89,18 @@ test('held die moves to an outside bench slot, stays there on the next roll, rel
   assert.equal(st.rollsLeft, 3);
   assert.equal(CupBench.heldPositions(BOUNDS, st.held).length, 0);
 });
+
+test('cup parking spot is left of the tray with no overlap of the left wall', () => {
+  for (const bounds of [{ x: 1.75, z: 2.3 }, { x: 2.37, z: 1.9 }, { x: 1.1, z: 1.6 }]) {
+    const wallLeft = -(bounds.x + CupBench.WALL_T);
+    const cup = CupBench.cupParking(bounds);
+    assert.ok(CupBench.isCupOutsideTray(bounds, { x: cup.centerX }), 'cup center must be outside the tray');
+    assert.ok(cup.rightEdge <= wallLeft - CupBench.CUP_GAP + 1e-6, `cup right edge ${cup.rightEdge} crosses left wall ${wallLeft}`);
+    assert.ok(cup.leftEdge < cup.centerX && cup.leftEdge < wallLeft);
+    assert.ok(cup.stripWidth >= CupBench.CUP_GAP + CupBench.CUP_RADIUS_TOP + CupBench.CUP_LEFT_EXTENT);
+    assert.ok(cup.stripWidth >= CupBench.CUP_STRIP_WIDTH - 1e-9);
+    assert.ok(CupBench.CUP_SLACK > 0, 'cup needs room to swing left during drag');
+    const leftEdgeWithSlack = cup.centerX - CupBench.CUP_LEFT_EXTENT - CupBench.CUP_SLACK;
+    assert.ok(leftEdgeWithSlack < wallLeft - CupBench.CUP_LEFT_EXTENT, 'view reserve includes left swing room');
+  }
+});

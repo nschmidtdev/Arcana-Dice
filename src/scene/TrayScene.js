@@ -454,18 +454,18 @@
       let Wx;
       let centerX = 0;
       if (this.uiMode === 'cup' && Bench) {
-        // Reserve a side strip to the right of the tray wall so the bench for
-        // held dice is always visible; zoom out slightly when the viewport is
-        // narrow instead of making the playfield too small for the cup.
-        const reserve = Bench.GAP + Bench.WIDTH;
+        // Reserve side strips left (parked cup) and right (held-dice bench) of
+        // the tray so all three parts stay visible in every viewport size.
+        const leftStrip = Bench.CUP_STRIP_WIDTH;
+        const rightStrip = Bench.BENCH_STRIP_WIDTH;
         const margin = compact ? 0.08 : 0.12;
-        const desiredWx = compact ? 1.75 : 1.95;
-        const neededHalfW = desiredWx + WALL_T + reserve / 2 + margin;
+        const desiredWx = compact ? 1.65 : 1.75;
+        const neededHalfW = desiredWx + WALL_T + (leftStrip + rightStrip) / 2 + margin;
         if (Hc * aspect < neededHalfW) Hc = neededHalfW / aspect;
         const halfW0 = Hc * aspect;
-        Wx = Math.max(desiredWx, (2 * halfW0 - 2 * margin - 2 * WALL_T - reserve) / 2);
-        const leftEdge = -(Wx + WALL_T);
-        const rightEdge = Wx + WALL_T + reserve;
+        Wx = Math.max(desiredWx, (2 * halfW0 - 2 * margin - 2 * WALL_T - leftStrip - rightStrip) / 2);
+        const leftEdge = -(Wx + WALL_T + leftStrip);
+        const rightEdge = Wx + WALL_T + rightStrip;
         centerX = (leftEdge + rightEdge) / 2;
       } else {
         Wx = Math.max(compact ? 2.2 : 1.78, (Hc * aspect) - WALL_T - 0.10);

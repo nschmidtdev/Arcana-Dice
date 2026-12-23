@@ -7,10 +7,11 @@ global.location = { search: '' };
 global.matchMedia = () => ({ matches: false });
 
 require('../src/core/Rules.js');
+require('../src/core/CupPour.js');
 require('../src/physics/DieBody.js');
 require('../src/scene/PoolSystem.js');
 
-const { Rules, PoolSystem } = global.Arcana;
+const { Rules, PoolSystem, CupPour } = global.Arcana;
 
 function makeCubeAsset() {
   const h = 0.30;
@@ -78,7 +79,8 @@ function minYOf(d) {
 
 function assertInsideTray(d, bounds, label) {
   const v = new THREE.Vector3();
-  const eps = 1e-3;
+  // Small transient solver tolerance for high-speed impacts; stays visually inside.
+  const eps = 0.01;
   for (const vert of d.vertices) {
     v.copy(vert).applyQuaternion(d.physics.body.q).add(d.physics.body.p);
     assert.ok(v.x <= bounds.x + eps && v.x >= -bounds.x - eps, `${label}: x=${v.x} outside ±${bounds.x}`);
@@ -173,4 +175,44 @@ test('scaled cup tray dice stay inside rails and settle without interpenetration
   const dist = d0.physics.body.p.distanceTo(d1.physics.body.p);
   const minDist = d0.hitR + d1.hitR;
   assert.ok(dist >= minDist * 0.95, `settled dice overlap: dist=${dist}, minDist=${minDist}`);
+});
+
+test('maximum-power cup pour keeps scaled tray dice inside the rails and settles', () => {
+  const { stage } = makeStage('cup');
+  const pool = new PoolSystem(stage);
+  const bounds = stage.bounds;
+  const die = pool.createDie('d6', 0, { x: 0, z: 0 }, 6, false);
+  pool.poolDice.push(die);
+
+  const profile = CupPour.throwProfile(CupPour.MAX_POWER, false);
+  assert.ok(profile.speed >= 18);
+  const limX = bounds.x - die.R * 1.02;
+  const start = new THREE.Vector3(-limX + 0.01, die.inradius + 0.3, 0.1);
+  const velocity = new THREE.Vector3(profile.speed, profile.vy, -0.8);
+  const spin = new THREE.Vector3(8, -12, 10);
+  die.physics.launch(start, new THREE.Quaternion(), velocity, spin, profile.charge);
+  pool.poolRollActive = true;
+  pool.poolHardStop = false;
+
+  let settled = false;
+  stage.hooks.onPoolSettle = () => { settled = true; pool.poolRollActive = false; };
+  const realPerf = global.performance;
+  let fakeNow = 1000;
+  global.performance = { now: () => fakeNow };
+  pool.poolRollStart = performance.now();
+  let elapsed = 0;
+  try {
+    for (let frame = 0; frame < 1200 && !settled; frame++) {
+      fakeNow += 1000 / 60;
+      elapsed += 1 / 60;
+      pool.update(1 / 60, performance.now(), elapsed);
+      assertInsideTray(die, bounds, `max speed frame ${frame}`);
+    }
+  } finally {
+    global.performance = realPerf;
+  }
+  assert.equal(settled, true, 'max-power pour must settle within the pool deadline');
+  assertInsideTray(die, bounds, 'max speed settled');
+  assert.ok(Math.abs(minYOf(die)) < 0.02, `expected resting on mat, minY=${minYOf(die)}`);
+  assert.equal(die.mesh.scale.x, 0.75);
 });

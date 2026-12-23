@@ -14,9 +14,10 @@
 
   const CupInterior = Arcana.CupInterior;
   const CupBench = Arcana.CupBench;
+  const CupPour = Arcana.CupPour;
   const CUP_HEIGHT = 1.04;
-  const CUP_RADIUS_TOP = 0.72;
-  const CUP_RADIUS_BOTTOM = 0.54;
+  const CUP_RADIUS_TOP = CupBench ? CupBench.CUP_RADIUS_TOP : 0.72;
+  const CUP_RADIUS_BOTTOM = CupBench ? CupBench.CUP_RADIUS_BOTTOM : 0.54;
   const CUP_WALL = 0.045;
   const CUP_INNER_TOP = CUP_RADIUS_TOP - CUP_WALL;
   const CUP_INNER_BOTTOM = CUP_RADIUS_BOTTOM - CUP_WALL;
@@ -47,6 +48,10 @@
       this.lastDragMoveAt = 0;
       this.lastDragDirX = 0;
       this.lastDragDirZ = 1;
+      this.dragPeakSpeed = 0;
+      this.pourPower = 0;
+      this.pourProfile = null;
+      this.lastPourInfo = null;
 
       this.basePos = new THREE.Vector3(-1.3, 0, -1.3);
       this.pourFrom = new THREE.Vector3(-1.3, this.cupBaseY + 0.16, -1.3);
@@ -70,6 +75,7 @@
 
       if (!CupInterior) throw new Error('CupInterior ist nicht geladen.');
       if (!CupBench) throw new Error('CupBench ist nicht geladen.');
+      if (!CupPour) throw new Error('CupPour ist nicht geladen.');
       this.interior = new CupInterior({
         topR: CUP_INNER_TOP,
         bottomR: CUP_INNER_BOTTOM,
@@ -199,7 +205,7 @@
         new THREE.TorusGeometry(0.175, 0.044, 10, 32),
         this.handleMat
       );
-      handle.position.set(CUP_RADIUS_TOP + 0.085, 0.015, 0);
+      handle.position.set(-(CUP_RADIUS_TOP + 0.085), 0.015, 0);
       handle.castShadow = true;
       this.group.add(handle);
 
@@ -269,8 +275,8 @@
 
     layout() {
       const bounds = this.stage.bounds;
-      const margin = CUP_RADIUS_TOP + 0.12;
-      this.basePos.set(-(bounds.x - margin), 0, -(bounds.z - margin));
+      // Parked idle position: left of the tray, outside the left wall.
+      this.basePos.set(CupBench.cupCenterX(bounds), 0, CupBench.cupCenterZ(bounds));
       this.dir.set(-this.basePos.x, 0, -this.basePos.z);
       if (this.dir.lengthSq() < 1e-6) this.dir.set(1, 0, 1);
       this.dir.normalize();
@@ -809,8 +815,15 @@
       this.dragMoved = false;
       this.dragVelX = 0;
       this.dragVelZ = 0;
-      this.lastDragDirX = this.dir.x;
-      this.lastDragDirZ = this.dir.z;
+      this.dragPeakSpeed = 0;
+      const initialDir = CupPour.directionFromDrag(
+        -this.group.position.x,
+        -this.group.position.z,
+        this.dir.x,
+        this.dir.z
+      );
+      this.lastDragDirX = initialDir.x;
+      this.lastDragDirZ = initialDir.z;
       this.dragTarget.set(this.group.position.x, 0, this.group.position.z);
       this.lastDragMoveAt = now;
       this.poured = false;
@@ -823,7 +836,8 @@
       if (this.phase !== 'drag') return;
       const bounds = this.stage.bounds;
       const margin = CUP_RADIUS_TOP * 0.86;
-      const nx = clamp(x, -(bounds.x - margin), bounds.x - margin);
+      const minX = CupBench.cupCenterX(bounds) - CupBench.CUP_SLACK;
+      const nx = clamp(x, minX, bounds.x - margin);
       const nz = clamp(z, -(bounds.z - margin), bounds.z - margin);
       if (Math.hypot(nx - this.dragTarget.x, nz - this.dragTarget.z) > 0.002) {
         this.dragMoved = true;
@@ -832,7 +846,7 @@
       this.dragTarget.set(nx, 0, nz);
     }
 
-    _startPour(now, fromPos, dirX, dirZ) {
+    _startPour(now, fromPos, dirX, dirZ, power, automatic) {
       this.phase = 'pour';
       this.pourStartAt = now;
       this.poured = false;
@@ -846,12 +860,10 @@
         dz = -fromPos.z;
         dl = Math.hypot(dx, dz);
       }
-      if (dl < 1e-4) {
-        dx = 0;
-        dz = 1;
-        dl = 1;
-      }
-      this.pourDir.set(dx / dl, 0, dz / dl);
+      const dir = CupPour.normalizeDir(dx, dz, 0, 1);
+      this.pourDir.set(dir.x, 0, dir.z);
+      this.pourPower = clamp(Number(power) || CupPour.AUTO_POWER, 0, CupPour.MAX_POWER);
+      this.pourProfile = CupPour.throwProfile(this.pourPower, !!automatic);
       this._pourAxis.set(this.pourDir.z, 0, -this.pourDir.x);
       if (this._pourAxis.lengthSq() < 1e-6) this._pourAxis.set(1, 0, 0);
       this._pourAxis.normalize();
@@ -859,14 +871,14 @@
       this._pourStartQuat.copy(this.group.quaternion);
       const bounds = this.stage.bounds;
       const pad = 0.56;
-      const px = clamp(fromPos.x + this.pourDir.x * 0.30, -(bounds.x - pad), bounds.x - pad);
-      const pz = clamp(fromPos.z + this.pourDir.z * 0.30, -(bounds.z - pad), bounds.z - pad);
+      const px = clamp(fromPos.x, -(bounds.x + 1.8), bounds.x - pad);
+      const pz = clamp(fromPos.z, -(bounds.z - pad), bounds.z - pad);
       this.pourPos.set(px, this.cupBaseY + 0.22, pz);
     }
 
     beginPourAfterShake(now) {
       const from = this._tmpV.set(this.basePos.x, this.cupBaseY + 0.16, this.basePos.z).clone();
-      this._startPour(now, from, this.dir.x, this.dir.z);
+      this._startPour(now, from, this.dir.x, this.dir.z, CupPour.AUTO_POWER, true);
     }
 
     releaseManualShake() {
@@ -874,13 +886,14 @@
       const now = performance.now();
       this.dragActive = false;
       const from = this.group.position.clone();
-      let dx = -from.x;
-      let dz = -from.z;
-      if (Math.hypot(dx, dz) < 0.22) {
-        dx = this.lastDragDirX;
-        dz = this.lastDragDirZ;
-      }
-      this._startPour(now, from, dx, dz);
+      const dir = CupPour.directionFromDrag(
+        this.lastDragDirX,
+        this.lastDragDirZ,
+        -from.x,
+        -from.z
+      );
+      const power = CupPour.manualPower(this.dragPeakSpeed);
+      this._startPour(now, from, dir.x, dir.z, power, false);
       return true;
     }
 
@@ -894,33 +907,52 @@
         this.group.position.y + openingLocal.y,
         this.group.position.z + openingLocal.z
       );
+      const profile = this.pourProfile || CupPour.throwProfile(this.pourPower || CupPour.AUTO_POWER, false);
       const baseAngle = Math.atan2(this.pourDir.z, this.pourDir.x);
       const MAX_SPIN = stage.consts.MAX_SPIN;
+      this.lastPourInfo = {
+        dirX: this.pourDir.x,
+        dirZ: this.pourDir.z,
+        power: profile.power,
+        speed: profile.speed,
+        vy: profile.vy,
+        charge: profile.charge,
+        automatic: profile.automatic,
+        count: this.pendingIndices.length
+      };
       this.pendingIndices.forEach((idx) => {
         const d = pool.poolDice[idx];
         if (!d) return;
-        const spreadAngle = baseAngle + (randFloat() - 0.5) * 1.15;
-        const speed = 3.1 + randFloat() * 2.1;
+        const spreadAngle = baseAngle + (randFloat() - 0.5) * profile.spread;
+        const speed = profile.speed * (0.90 + randFloat() * 0.20);
         const spreadR = randFloat() * 0.16;
         const sa = randFloat() * TAU;
-        const limX = Math.max(0.1, bounds.x - d.R * 0.85);
-        const limZ = Math.max(0.1, bounds.z - d.R * 0.85);
+        const limX = Math.max(0.1, bounds.x - d.R * 1.02);
+        const limZ = Math.max(0.1, bounds.z - d.R * 1.02);
+        let px = opening.x + Math.cos(sa) * spreadR;
+        let pz = opening.z + Math.sin(sa) * spreadR;
+        px = clamp(px, -limX, limX);
+        pz = clamp(pz, -limZ, limZ);
+        // If the cup pours from outside the tray, fan the spawn slightly inward
+        // from the wall so the dice do not start stacked on one point.
+        if (px <= -limX + 0.002) px = Math.min(limX, px + randFloat() * 0.24);
+        if (px >= limX - 0.002) px = Math.max(-limX, px - randFloat() * 0.24);
         const p = new THREE.Vector3(
-          clamp(opening.x + Math.cos(sa) * spreadR, -limX, limX),
+          px,
           Math.max(d.inradius + 0.22, opening.y + randFloat() * 0.14),
-          clamp(opening.z + Math.sin(sa) * spreadR, -limZ, limZ)
+          pz
         );
         const v = new THREE.Vector3(
           Math.cos(spreadAngle) * speed,
-          1.35 + randFloat() * 1.65,
+          profile.vy * (0.90 + randFloat() * 0.20),
           Math.sin(spreadAngle) * speed
         );
         const q = d.physics.body.q.clone();
-        const spinBase = 3.0 + speed * 0.8;
+        const spinBase = profile.spin * (0.85 + randFloat() * 0.30);
         const w = new THREE.Vector3(
-          (v.z / d.R) * 0.35 + (randFloat() * 2 - 1) * spinBase,
-          (randFloat() * 2 - 1) * spinBase * 1.2,
-          (-v.x / d.R) * 0.35 + (randFloat() * 2 - 1) * spinBase
+          (v.z / d.R) * 0.45 + (randFloat() * 2 - 1) * spinBase,
+          (randFloat() * 2 - 1) * spinBase * 1.25,
+          (-v.x / d.R) * 0.45 + (randFloat() * 2 - 1) * spinBase
         );
         if (w.length() > MAX_SPIN) w.setLength(MAX_SPIN);
         d.inCup = false;
@@ -928,7 +960,7 @@
         d.settleAnim = null;
         d.mesh.scale.setScalar(d.baseScale || 1);
         d.mesh.visible = true;
-        d.physics.launch(p, q, v, w, 0);
+        d.physics.launch(p, q, v, w, profile.charge);
         d.mesh.position.copy(p);
         d.mesh.quaternion.copy(q);
       });
@@ -938,7 +970,7 @@
       pool.poolRollStart = now;
       pool.poolHoverIndex = -1;
       stage.ringMesh.visible = false;
-      if (stage.hooks && typeof stage.hooks.onCupPour === 'function') stage.hooks.onCupPour();
+      if (stage.hooks && typeof stage.hooks.onCupPour === 'function') stage.hooks.onCupPour(profile);
     }
 
     updateDrag(dt, frameNow, elapsed) {
@@ -954,9 +986,11 @@
       this.dragVelX += (vx - this.dragVelX) * Math.min(1, dt * 18);
       this.dragVelZ += (vz - this.dragVelZ) * Math.min(1, dt * 18);
       const speed = Math.hypot(this.dragVelX, this.dragVelZ);
-      if (speed > 0.25) {
-        this.lastDragDirX = this.dragVelX / speed;
-        this.lastDragDirZ = this.dragVelZ / speed;
+      this.dragPeakSpeed = Math.max(this.dragPeakSpeed, speed);
+      if (speed > 0.12) {
+        const dir = CupPour.directionFromDrag(this.dragVelX, this.dragVelZ, this.lastDragDirX, this.lastDragDirZ);
+        this.lastDragDirX = dir.x;
+        this.lastDragDirZ = dir.z;
       }
       this.group.position.set(nx, this.cupBaseY + 0.10, nz);
 
@@ -1169,6 +1203,10 @@
         inBench: pool && pool.poolDice ? pool.poolDice.filter((d) => d.inBench).length : 0,
         benchTransitions: this.benchTransitions.size,
         bench: this._benchLayout,
+        pourPower: this.pourPower,
+        pourProfile: this.pourProfile,
+        lastPourInfo: this.lastPourInfo,
+        basePos: this.basePos.toArray(),
         dice,
         interior: this.interior.getParticles(),
         interiorSettled: this.interior.isSettled()

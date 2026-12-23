@@ -14,6 +14,15 @@
   const PAD = 0.08;
   const WALL_T = 0.24;
   const SURFACE_Y = 0.05;
+  const CUP_RADIUS_TOP = 0.72;
+  const CUP_RADIUS_BOTTOM = 0.54;
+  const CUP_GAP = 0.12;
+  // Outer handle extent to the left of the cup center.
+  const CUP_LEFT_EXTENT = 1.024;
+  // Extra room left of the parked cup so dragging/shaking can swing left.
+  const CUP_SLACK = 0.26;
+  const CUP_STRIP_WIDTH = CUP_GAP + CUP_RADIUS_TOP + CUP_LEFT_EXTENT + CUP_SLACK;
+  const BENCH_STRIP_WIDTH = GAP + WIDTH;
 
   function clamp(v, lo, hi) {
     return Math.min(hi, Math.max(lo, v));
@@ -26,6 +35,34 @@
     static PAD = PAD;
     static WALL_T = WALL_T;
     static SURFACE_Y = SURFACE_Y;
+    static CUP_RADIUS_TOP = CUP_RADIUS_TOP;
+    static CUP_RADIUS_BOTTOM = CUP_RADIUS_BOTTOM;
+    static CUP_GAP = CUP_GAP;
+    static CUP_LEFT_EXTENT = CUP_LEFT_EXTENT;
+    static CUP_SLACK = CUP_SLACK;
+    static CUP_STRIP_WIDTH = CUP_STRIP_WIDTH;
+    static BENCH_STRIP_WIDTH = BENCH_STRIP_WIDTH;
+
+    static cupCenterX(bounds) {
+      return -(bounds.x + WALL_T + CUP_GAP + CUP_RADIUS_TOP);
+    }
+
+    static cupCenterZ() {
+      return 0;
+    }
+
+    static cupRightEdge(bounds) {
+      return CupBench.cupCenterX(bounds) + CUP_RADIUS_TOP;
+    }
+
+    static cupLeftEdge(bounds) {
+      return CupBench.cupCenterX(bounds) - CUP_LEFT_EXTENT;
+    }
+
+    static isCupOutsideTray(bounds, pos) {
+      const right = pos && Number.isFinite(pos.x) ? pos.x + CUP_RADIUS_TOP : CupBench.cupRightEdge(bounds);
+      return right <= -(bounds.x + WALL_T) - CUP_GAP + 1e-6;
+    }
 
     static left(bounds) {
       return bounds.x + WALL_T + GAP;
@@ -95,7 +132,18 @@
       }));
     }
 
-    static isOutsidePlayArea(pos, bounds) {
+    static cupParking(bounds) {
+    const stripWidth = CUP_STRIP_WIDTH;
+    return {
+      centerX: CupBench.cupCenterX(bounds),
+      rightEdge: CupBench.cupRightEdge(bounds),
+      leftEdge: CupBench.cupLeftEdge(bounds),
+      stripWidth,
+      slack: CUP_SLACK
+    };
+  }
+
+  static isOutsidePlayArea(pos, bounds) {
       return !!pos && pos.x > bounds.x + WALL_T;
     }
 

@@ -55,8 +55,12 @@
           this.apiToggleHold(index);
         },
         onCupDragStart: () => this.beginCupDragRoll(),
-        onCupPour: () => {
-          this.audio.playWhooshSound(0.35);
+        onCupPour: (profile) => {
+          const power = profile && Number.isFinite(profile.power) ? profile.power : 0.9;
+          this.audio.playWhooshSound(Math.min(0.95, Math.max(0.35, power * 0.62)));
+          if (this.three && power >= 0.8) {
+            this.three.burst(0xffd07a, Math.round(18 + power * 26), 0.8 + power * 0.35);
+          }
         },
         onCupRattle: (intensity) => {
           this.audio.playCupRattle(intensity);
