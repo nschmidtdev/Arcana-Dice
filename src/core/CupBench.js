@@ -49,6 +49,10 @@
   const MOBILE_INSET = 0.12;
   const MOBILE_SIDE_MARGIN = 0.10;
   const MOBILE_MARGIN_Y = 0.12;
+  // Minimum world-space tray dimensions for the dock-above fit. Wide viewports
+  // zoom out (larger halfW/Wx) instead of letting Wz collapse to zero/negative.
+  const MIN_WX = 1.55;
+  const MIN_WZ = 1.90;
   const CUP_HEIGHT = 1.04;
   const WALL_H = 0.04;
   const COS_TILT = Math.cos(17 * Math.PI / 180);
@@ -269,6 +273,8 @@
     static MOBILE_GAP_X = MOBILE_GAP_X;
     static MOBILE_GAP_Z = MOBILE_GAP_Z;
     static MOBILE_INSET = MOBILE_INSET;
+    static MIN_WX = MIN_WX;
+    static MIN_WZ = MIN_WZ;
 
     static dieExtent(type) {
       const t = normalizeDieType(type);
@@ -405,7 +411,7 @@
     }
 
     /**
-     * Pure camera/tray fit for the narrow-portrait mobile dock layout:
+     * Pure camera/tray fit for the dock-above layout (desktop + narrow portrait):
      * cup upper-left, dynamic bench upper-right, tray below maximized in width.
      * Returns metric-compatible tray bounds plus asymmetric camera frustum.
      */
@@ -418,9 +424,6 @@
       const m = computeMetrics(spec, scale);
       const cupWidth = CUP_LEFT_EXTENT + CUP_RADIUS_TOP;
       const requiredTrayWidth = 2 * MOBILE_INSET + cupWidth + MOBILE_GAP_X + m.width;
-      const halfW = requiredTrayWidth / 2 + MOBILE_SIDE_MARGIN;
-      const Wx = halfW - MOBILE_SIDE_MARGIN - WALL_T;
-      const viewHeight = (2 * halfW) / safeAspect;
       const cupDockOffset = Math.max(m.height / 2, CUP_RADIUS_TOP);
       const topExtra = Math.max(
         WALL_T * COS_TILT + WALL_H * SIN_TILT,
@@ -428,6 +431,17 @@
         (WALL_T + MOBILE_GAP_Z + cupDockOffset + CUP_RADIUS_TOP) * COS_TILT + CUP_HEIGHT * SIN_TILT
       );
       const bottomExtra = WALL_T * COS_TILT;
+      const requiredViewHeight = topExtra + bottomExtra + 2 * MOBILE_MARGIN_Y + 2 * COS_TILT * MIN_WZ;
+      // Keep the dock width/tray minimum and give tall dock+minimum tray enough
+      // vertical view height for the viewport aspect. Wide viewports therefore
+      // widen the tray instead of collapsing Wz.
+      const halfW = Math.max(
+        requiredTrayWidth / 2 + MOBILE_SIDE_MARGIN,
+        MIN_WX + MOBILE_SIDE_MARGIN + WALL_T,
+        (requiredViewHeight * safeAspect) / 2
+      );
+      const Wx = halfW - MOBILE_SIDE_MARGIN - WALL_T;
+      const viewHeight = (2 * halfW) / safeAspect;
       const Wz = (viewHeight - topExtra - bottomExtra - 2 * MOBILE_MARGIN_Y) / (2 * COS_TILT);
       const top = Wz * COS_TILT + topExtra + MOBILE_MARGIN_Y;
       const bottom = Wz * COS_TILT + bottomExtra + MOBILE_MARGIN_Y;

@@ -93,6 +93,54 @@ test('mobile dock places cup upper-left and a dynamic bench upper-right, both fu
   }
 });
 
+test('mobileStageFit aspect/pool sweep always gives valid minimum tray bounds with dock fully above', () => {
+  const aspects = [0.45, 0.6, 0.75, 1.0, 1.2, 1.33, 1.45, 1.6, 1.78, 2.0, 2.4];
+  const pools = [
+    { types: typesOf(1, 'd6') },
+    { types: typesOf(5, 'd6') },
+    { types: typesOf(8, 'd6') },
+    { types: typesOf(10, 'd6') },
+    { types: ['d8', 'd8', 'd8', 'd100'] },
+    { types: typesOf(10, 'd100') }
+  ];
+  const scales = [CupBench.BENCH_SCALE_MOBILE, CupBench.BENCH_SCALE_FULL];
+  for (const scale of scales) {
+    for (const aspect of aspects) {
+      for (const pool of pools) {
+        const label = `aspect=${aspect} scale=${scale} pool=${pool.types.join('+')}`;
+        const fit = CupBench.mobileStageFit(aspect, { scale, count: pool.types.length, types: pool.types });
+        ['Wx', 'Wz', 'halfW', 'left', 'right', 'top', 'bottom', 'viewHeight', 'requiredTrayWidth'].forEach((key) => {
+          assert.ok(Number.isFinite(fit[key]), `${label}: ${key} must be finite`);
+        });
+        assert.ok(fit.Wx >= CupBench.MIN_WX - 1e-6, `${label}: Wx=${fit.Wx} below minimum ${CupBench.MIN_WX}`);
+        assert.ok(fit.Wz >= CupBench.MIN_WZ - 1e-6, `${label}: Wz=${fit.Wz} below minimum ${CupBench.MIN_WZ}`);
+        assert.ok(fit.Wx >= 1.55 - 1e-6, `${label}: Wx=${fit.Wx} below 1.55`);
+        assert.ok(fit.Wz >= 1.9 - 1e-6, `${label}: Wz=${fit.Wz} below 1.90`);
+
+        // Uniform camera: exact viewport aspect.
+        const cameraAspect = (fit.right - fit.left) / (fit.top + fit.bottom);
+        assert.ok(Math.abs(cameraAspect - aspect) < 1e-6, `${label}: camera aspect ${cameraAspect} != ${aspect}`);
+
+        const { dock, trayOuter } = fit;
+        ['left', 'right', 'zMin', 'zMax', 'centerX', 'centerZ'].forEach((key) => {
+          assert.ok(Number.isFinite(dock.bench[key]), `${label}: dock.bench.${key} must be finite`);
+        });
+        assert.ok(dock.bench.zMax < trayOuter.top, `${label}: bench must be completely above tray`);
+        assert.ok(dock.cup.z + dock.cup.radius < trayOuter.top, `${label}: cup must be completely above tray`);
+        assert.ok(trayOuter.top - dock.bench.zMax > 0.15, `${label}: gap between bench and tray`);
+        assert.ok(dock.cup.left >= trayOuter.left - 1e-6, `${label}: cup inside tray width`);
+        assert.ok(dock.cup.right + CupBench.MOBILE_GAP_X <= dock.bench.left + 1e-6, `${label}: cup/bench must not overlap`);
+        assert.ok(dock.bench.right <= trayOuter.right + 1e-6, `${label}: bench inside tray width`);
+        assert.ok(trayOuter.right - trayOuter.left >= fit.requiredTrayWidth - 1e-6, `${label}: tray wide enough for dock`);
+
+        const benchTopView = -dock.bench.zMax * Math.cos(17 * Math.PI / 180);
+        assert.ok(fit.top > benchTopView, `${label}: camera top includes bench`);
+        assert.ok(fit.bottom > (fit.Wz + CupBench.WALL_T) * Math.cos(17 * Math.PI / 180), `${label}: camera bottom includes tray`);
+      }
+    }
+  }
+});
+
 test('dynamic dock fit zooms/adapts when the bench gets narrower or needs a second row', () => {
   const base = { scale: CupBench.BENCH_SCALE_MOBILE };
   const fit3 = CupBench.mobileStageFit(0.65, Object.assign({ count: 3, types: typesOf(3, 'd6') }, base));

@@ -25,21 +25,30 @@
 
     create(Wx, Wz) {
       const maxDim = 1024;
-      const W = Wx >= Wz ? maxDim : Math.round(maxDim * (Wx / Wz));
-      const H = Wx >= Wz ? Math.round(maxDim * (Wz / Wx)) : maxDim;
+      // Guard against extreme/invalid layout dimensions: all gradient radii
+      // and canvas pixel dimensions must stay finite and non-negative.
+      const safeWx = Number.isFinite(Number(Wx)) && Number(Wx) > 0 ? Number(Wx) : 1;
+      const safeWz = Number.isFinite(Number(Wz)) && Number(Wz) > 0 ? Number(Wz) : 1;
+      let W = safeWx >= safeWz ? maxDim : Math.round(maxDim * (safeWx / safeWz));
+      let H = safeWx >= safeWz ? Math.round(maxDim * (safeWz / safeWx)) : maxDim;
+      W = Math.max(1, W);
+      H = Math.max(1, H);
       const canvas = document.createElement('canvas');
       canvas.width = W;
       canvas.height = H;
       const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('2D canvas context unavailable');
 
       const cx = W / 2;
       // The walls rise toward the camera, so the gold frame optically sits a
       // little higher than the floor. Lift the mat artwork by the same amount
       // to keep ring and frame centered on each other.
-      const liftPx = (FRAME_LIFT / COS_T) / (2 * Wz) * H;
+      const liftPx = (FRAME_LIFT / COS_T) / (2 * safeWz) * H;
       const cy = H * 0.5 - liftPx;
 
-      const bg = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(W, H) * 0.68);
+      const bgOuter = Math.max(0, Math.max(W, H) * 0.68);
+      const bgInner = Math.max(0, Math.min(10, bgOuter));
+      const bg = ctx.createRadialGradient(cx, cy, bgInner, cx, cy, bgOuter);
       bg.addColorStop(0, '#401b26');
       bg.addColorStop(0.42, '#2b121b');
       bg.addColorStop(0.8, '#190d14');
@@ -69,27 +78,37 @@
         ctx.stroke();
       }
 
-      const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.72);
+      const vigInner = Math.max(0, Math.min(W, H) * 0.34);
+      const vigOuter = Math.max(0, Math.max(W, H) * 0.72);
+      const vig = ctx.createRadialGradient(W / 2, H / 2, vigInner, W / 2, H / 2, vigOuter);
       vig.addColorStop(0, 'rgba(0,0,0,0)');
       vig.addColorStop(0.72, 'rgba(0,0,0,0.12)');
       vig.addColorStop(1, 'rgba(0,0,0,0.42)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
 
-      const inset = 15;
+      const unit = Math.max(1, Math.min(W, H));
+      const inset = Math.min(15, unit * 0.08);
+      const inset2 = Math.min(11, unit * 0.06);
+      const corner1 = Math.min(14, unit * 0.08);
+      const corner2 = Math.min(8, unit * 0.05);
+      const dotInset = Math.min(30, unit * 0.16);
       const hasRoundRect = typeof ctx.roundRect === 'function';
       const strokeRect = (x, y, w, h, r, color, lw) => {
         ctx.beginPath();
-        if (hasRoundRect) ctx.roundRect(x, y, w, h, r);
-        else ctx.rect(x, y, w, h);
+        const safeW = Math.max(0, w);
+        const safeH = Math.max(0, h);
+        const safeR = Math.max(0, Math.min(r, safeW / 2, safeH / 2));
+        if (hasRoundRect) ctx.roundRect(x, y, safeW, safeH, safeR);
+        else ctx.rect(x, y, safeW, safeH);
         ctx.strokeStyle = color;
         ctx.lineWidth = lw;
         ctx.stroke();
       };
-      strokeRect(inset, inset, W - inset * 2, H - inset * 2, 14, 'rgba(240, 198, 130, 0.26)', 2.4);
-      strokeRect(inset + 11, inset + 11, W - (inset + 11) * 2, H - (inset + 11) * 2, 8, 'rgba(240, 198, 130, 0.08)', 1.3);
+      strokeRect(inset, inset, W - inset * 2, H - inset * 2, corner1, 'rgba(240, 198, 130, 0.26)', 2.4);
+      strokeRect(inset + inset2, inset + inset2, W - (inset + inset2) * 2, H - (inset + inset2) * 2, corner2, 'rgba(240, 198, 130, 0.08)', 1.3);
 
-      [[inset + 30, inset + 30], [W - inset - 30, inset + 30], [inset + 30, H - inset - 30], [W - inset - 30, H - inset - 30]].forEach(([x, y]) => {
+      [[inset + dotInset, inset + dotInset], [W - inset - dotInset, inset + dotInset], [inset + dotInset, H - inset - dotInset], [W - inset - dotInset, H - inset - dotInset]].forEach(([x, y]) => {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(Math.PI / 4);
@@ -98,16 +117,18 @@
         ctx.restore();
       });
 
-      const base = Math.min(W, H);
+      const base = Math.max(0, Math.min(W, H));
       const R0 = base * 0.385;
 
-      const glow = ctx.createRadialGradient(cx, cy, 20, cx, cy, R0 * 1.22);
+      const glowOuter = Math.max(0, R0 * 1.22);
+      const glowInner = Math.max(0, Math.min(20, glowOuter));
+      const glow = ctx.createRadialGradient(cx, cy, glowInner, cx, cy, glowOuter);
       glow.addColorStop(0, 'rgba(255, 168, 92, 0.17)');
       glow.addColorStop(0.55, 'rgba(215, 112, 62, 0.07)');
       glow.addColorStop(1, 'rgba(215, 112, 62, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy, R0 * 1.22, 0, TAU);
+      ctx.arc(cx, cy, Math.max(0, R0 * 1.22), 0, TAU);
       ctx.fill();
 
       const ring = (radius, lw, alpha) => {

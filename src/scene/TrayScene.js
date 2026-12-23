@@ -653,10 +653,14 @@
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h;
       const fit = this.fitCameraToBounds();
-      const Hc = fit.Hc;
-      const halfW = fit.halfW;
-      const Wx = fit.Wx;
-      const Wz = fit.Wz;
+      const Hc = Number.isFinite(fit.Hc) && fit.Hc > 0 ? fit.Hc : 2.55;
+      const halfW = Number.isFinite(fit.halfW) && fit.halfW > 0 ? fit.halfW : 2.55;
+      // Defensive floor: no fit result may ever feed zero/negative dimensions
+      // into the mat texture generator and abort 3D initialization.
+      const MIN_LAYOUT_WX = 1.0;
+      const MIN_LAYOUT_WZ = 1.0;
+      const Wx = Math.max(MIN_LAYOUT_WX, Number.isFinite(fit.Wx) ? fit.Wx : 0);
+      const Wz = Math.max(MIN_LAYOUT_WZ, Number.isFinite(fit.Wz) ? fit.Wz : 0);
       const centerX = fit.centerX || 0;
       const mf = fit.mobileFit || null;
 
